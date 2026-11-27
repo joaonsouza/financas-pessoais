@@ -177,9 +177,9 @@ COLUNAS_ATIVOS = (
 )
 # largura (px, com o padding) de cada coluna: fixa para os blocos das classes ficarem alinhados entre si
 LARGURAS_COLUNAS = {
-    "quant": 80, "preco_medio": 112, "preco_atual": 112, "variacao": 80, "dia": 112, "rentabilidade": 104,
-    "saldo": 120, "na_classe": 140, "meta": 100, "falta": 124, "pct_carteira": 84, "pct_ideal": 72,
-    "comprar": 84, "opcoes": 100,
+    "quant": 68, "preco_medio": 94, "preco_atual": 94, "variacao": 70, "dia": 96, "rentabilidade": 98,
+    "saldo": 106, "na_classe": 116, "meta": 92, "falta": 112, "pct_carteira": 78, "pct_ideal": 68,
+    "comprar": 78, "opcoes": 88,
 }
 
 

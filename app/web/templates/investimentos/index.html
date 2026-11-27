@@ -351,9 +351,9 @@
     <table class="table-fixed text-sm" :style="{ width: `max(100%, ${larguraMinima()}px)` }">
       <thead class="text-xs text-ink-muted">
         <tr class="border-b border-line">
-          <th scope="col" class="text-left font-medium px-5 py-2">Ativo</th>
+          <th scope="col" class="text-left font-medium px-4 py-2">Ativo</th>
           {% for chave, rotulo, opcional in colunas %}
-            <th scope="col" x-show="ver('{{ chave }}')"{% if opcional %} x-cloak{% endif %} style="width: {{ larguras_colunas[chave] }}px" class="{{ 'text-center' if chave in ('comprar', 'opcoes') else 'text-right' }} font-medium px-3 py-2 whitespace-nowrap">{% if chave == "opcoes" %}<span class="sr-only">{{ rotulo }}</span>{% else %}{{ rotulo }}{% endif %}</th>
+            <th scope="col" x-show="ver('{{ chave }}')"{% if opcional %} x-cloak{% endif %} style="width: {{ larguras_colunas[chave] }}px" class="{{ 'text-center' if chave in ('comprar', 'opcoes') else 'text-right' }} font-medium px-2 py-2 whitespace-nowrap">{% if chave == "opcoes" %}<span class="sr-only">{{ rotulo }}</span>{% else %}{{ rotulo }}{% endif %}</th>
           {% endfor %}
         </tr>
       </thead>
@@ -361,7 +361,7 @@
         {% for a in c.ativos %}
         {% set rf = a.ativo.classe == "renda_fixa" and not a.ativo.por_titulos %}
         <tr class="hover:bg-page transition-colors duration-150">
-          <td class="px-5 py-3">
+          <td class="px-4 py-3">
             <a href="/investimentos/ativos/{{ a.ativo.id }}{{ '?' ~ q_carteira if q_carteira }}" class="font-medium text-primary hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 rounded">{{ a.ativo.codigo }}</a>
             <span class="inline-flex rounded-full bg-page text-ink-muted px-2 py-0.5 text-xs font-medium">{{ etiquetas_tipo[a.ativo.classe] }}</span>
             <span class="block text-xs text-ink-muted truncate max-w-48">{{ a.ativo.nome }}</span>
@@ -371,44 +371,44 @@
             {% if a.sem_cotacao %}<span class="inline-flex items-center gap-1 text-xs text-ink-muted"><i data-lucide="circle-dashed" class="size-3"></i>sem cotação</span>{% endif %}
             {% if a.estimado %}<span class="inline-flex items-center gap-1 text-xs text-warning"><i data-lucide="alert-triangle" class="size-3"></i>IPCA estimado</span>{% endif %}
           </td>
-          <td x-show="ver('quant')" class="px-3 py-3 text-right tabular-nums">{% if rf %}—{% else %}{{ a.quantidade|qtd }}{% endif %}</td>
-          <td x-show="ver('preco_medio')" class="px-3 py-3 text-right tabular-nums">{% if rf %}—{% else %}{{ a.preco_medio_brl|reais_dec }}{% endif %}</td>
-          <td x-show="ver('preco_atual')" class="px-3 py-3 text-right tabular-nums">{{ a.cotacao_brl|reais_dec }}</td>
-          <td x-show="ver('variacao')" class="px-3 py-3 text-right tabular-nums {{ sinal(a.variacao_pct or 0) }}">{{ a.variacao_pct|pct }}</td>
-          <td x-show="ver('dia')" x-cloak class="px-3 py-3 text-right tabular-nums {{ sinal(a.variacao_dia_pct or 0) }}">{{ a.variacao_dia_pct|pct }}</td>
-          <td x-show="ver('rentabilidade')" class="px-3 py-3 text-right tabular-nums">
+          <td x-show="ver('quant')" class="px-2 py-3 text-right tabular-nums">{% if rf %}—{% else %}{{ a.quantidade|qtd }}{% endif %}</td>
+          <td x-show="ver('preco_medio')" class="px-2 py-3 text-right tabular-nums">{% if rf %}—{% else %}{{ a.preco_medio_brl|reais_dec }}{% endif %}</td>
+          <td x-show="ver('preco_atual')" class="px-2 py-3 text-right tabular-nums">{{ a.cotacao_brl|reais_dec }}</td>
+          <td x-show="ver('variacao')" class="px-2 py-3 text-right tabular-nums {{ sinal(a.variacao_pct or 0) }}">{{ a.variacao_pct|pct }}</td>
+          <td x-show="ver('dia')" x-cloak class="px-2 py-3 text-right tabular-nums {{ sinal(a.variacao_dia_pct or 0) }}">{{ a.variacao_dia_pct|pct }}</td>
+          <td x-show="ver('rentabilidade')" class="px-2 py-3 text-right tabular-nums">
             <span class="inline-flex rounded-full px-2 py-0.5 text-xs font-semibold {{ 'bg-page text-ink-muted' if a.rent_pct is none else ('bg-income/10 text-income' if a.rent_brl >= 0 else 'bg-expense/10 text-expense') }}">{{ a.rent_pct|pct }}</span>
             <span class="block text-xs {{ sinal(a.rent_brl) }}">{{ a.rent_brl|reais }}</span>
           </td>
-          <td x-show="ver('saldo')" class="px-3 py-3 text-right tabular-nums font-medium">{{ a.saldo|reais }}</td>
-          <td x-show="ver('na_classe')" class="px-3 py-3 text-right whitespace-nowrap"
+          <td x-show="ver('saldo')" class="px-2 py-3 text-right tabular-nums font-medium">{{ a.saldo|reais }}</td>
+          <td x-show="ver('na_classe')" class="px-2 py-3 text-right whitespace-nowrap"
               title="{{ a.pct_carteira|pct(1) }} da carteira inteira · ideal na carteira {{ a.ideal_pct|pct(1) }}">
-            <span class="inline-flex items-center gap-2">
+            <span class="inline-flex items-center gap-1.5">
               <span class="tabular-nums">{{ a.pct_classe|pct(1) }}</span>
-              <span class="relative h-1.5 w-16 rounded-full bg-line" aria-hidden="true">
+              <span class="relative h-1.5 w-12 rounded-full bg-line" aria-hidden="true">
                 <span class="absolute inset-y-0 left-0 rounded-full bg-primary" style="width: {{ [a.pct_classe, 100]|min|round(1) }}%"></span>
                 {% if a.meta_ativo_pct %}<span class="absolute -top-1 h-3.5 w-0.5 rounded bg-ink" style="left: calc({{ [a.meta_ativo_pct, 100]|min|round(1) }}% - 1px)"></span>{% endif %}
               </span>
             </span>
           </td>
-          <td x-show="ver('meta')" class="px-3 py-2 text-right whitespace-nowrap">
+          <td x-show="ver('meta')" class="px-2 py-2 text-right whitespace-nowrap">
             {% if consolidada %}<span class="tabular-nums text-ink-muted">{{ a.meta_ativo_pct|pct(1) }}</span>{% else %}
             <input name="ativo_{{ a.ativo.id }}" data-meta-ativo="{{ c.classe }}" value="{{ a.meta_ativo_pct|num_input if a.meta_ativo_pct else '' }}" inputmode="decimal" placeholder="0"
                    aria-label="Meta de {{ a.ativo.codigo }} em {{ rotulos_classe[c.classe] }}" class="{{ campo_meta }}"><span class="text-ink-muted text-xs ml-1">%</span>{% endif %}
           </td>
-          <td x-show="ver('falta')" class="px-3 py-3 text-right tabular-nums whitespace-nowrap">
+          <td x-show="ver('falta')" class="px-2 py-3 text-right tabular-nums whitespace-nowrap">
             {% if a.falta_classe > 0 %}<span class="font-medium text-income">{{ a.falta_classe|reais }}</span>
             {% elif a.falta_classe < 0 %}<span class="font-medium text-ink-muted">{{ (-a.falta_classe)|reais }}</span><span class="block text-xs text-ink-muted">acima da meta</span>
             {% elif a.meta_ativo_pct %}<span class="text-xs text-ink-muted">na meta</span>
             {% else %}<span class="text-ink-muted">—</span>{% endif %}
           </td>
-          <td x-show="ver('pct_carteira')" x-cloak class="px-3 py-3 text-right tabular-nums">{{ a.pct_carteira|pct(1) }}</td>
-          <td x-show="ver('pct_ideal')" x-cloak class="px-3 py-3 text-right tabular-nums text-ink-muted">{{ a.ideal_pct|pct(1) }}</td>
-          <td x-show="ver('comprar')" x-cloak class="px-3 py-3 text-center">
+          <td x-show="ver('pct_carteira')" x-cloak class="px-2 py-3 text-right tabular-nums">{{ a.pct_carteira|pct(1) }}</td>
+          <td x-show="ver('pct_ideal')" x-cloak class="px-2 py-3 text-right tabular-nums text-ink-muted">{{ a.ideal_pct|pct(1) }}</td>
+          <td x-show="ver('comprar')" x-cloak class="px-2 py-3 text-center">
             {% if a.comprar %}<span class="inline-flex items-center gap-1 rounded-full bg-income/10 text-income px-2.5 py-0.5 text-xs font-semibold"><i data-lucide="check" class="size-3"></i>Sim</span>
             {% else %}<span class="inline-flex items-center rounded-full bg-page text-ink-muted px-2.5 py-0.5 text-xs font-medium">Não</span>{% endif %}
           </td>
-          <td x-show="ver('opcoes')" class="px-3 py-1 text-center whitespace-nowrap">
+          <td x-show="ver('opcoes')" class="px-2 py-1 text-center whitespace-nowrap">
             <button type="button" hx-get="/investimentos/operacoes/nova?ativo_id={{ a.ativo.id }}" hx-target="#modal" aria-label="Nova operação de {{ a.ativo.codigo }}" title="Nova operação" class="{{ icone_btn }}"><i data-lucide="plus" class="size-4"></i></button>
             <a href="/investimentos/ativos/{{ a.ativo.id }}{{ '?' ~ q_carteira if q_carteira }}" aria-label="Detalhes e alocação de {{ a.ativo.codigo }}" title="Detalhes, alocação e preço manual" class="{{ icone_btn }}"><i data-lucide="more-horizontal" class="size-4"></i></a>
           </td>
@@ -455,7 +455,7 @@
   // Colunas de "Meus ativos": a escolha vale para todos os blocos e fica no navegador (sem localStorage, o padrão).
   function colunasAtivos(padrao) {
     const CHAVE = "investimentos.colunas.v2";  // v2: colunas de alocação novas (a escolha antiga não vale mais)
-    const LARGURAS = {{ larguras_colunas|tojson }}, LARGURA_ATIVO = 200;
+    const LARGURAS = {{ larguras_colunas|tojson }}, LARGURA_ATIVO = 176;
     let salvo = {};
     try { salvo = JSON.parse(localStorage.getItem(CHAVE) || "{}") || {}; } catch (e) { salvo = {}; }
     const visiveis = {};
