@@ -1,0 +1,34 @@
+{
+  "piso_reserva_centavos": 600000,
+  "proteger_investimentos": true,
+  "cdi_aa_fallback_pct": 14.25,
+  "taxas_referencia": {
+    "cheque_especial_am_pct": 8.0,
+    "cheque_especial_dias_sem_juros": 0,
+    "cheque_especial_cobra_retroativo": true,
+    "parcelamento_fatura_am_pct": 7.5,
+    "rotativo_am_pct": 13.5,
+    "emprestimo_pessoal_am_pct": 4.0
+  },
+  "emprestimo_pessoal_disponivel": false,
+  "contas_credito": {
+    "Itaú": {
+      "cheque_especial_am_pct": 8.0,
+      "cheque_especial_dias_sem_juros": 10,
+      "cheque_especial_cobra_retroativo": true,
+      "limite_cheque_especial_centavos": 500000
+    },
+    "Nubank": {
+      "parcelamento_fatura_am_pct": 6.99,
+      "rotativo_am_pct": 13.5
+    }
+  },
+  "caixinhas_intocaveis": [
+    "IPTU",
+    "IPVA"
+  ],
+  "renda_fixa_liquidez_diaria": [
+    "Tesouro Selic",
+    "CDB Liquidez Diária"
+  ]
+}
