@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.importers.base import ResultadoLeitura
 from app.importers.pluggy_ import identificador_da_conta, inferir_fatura_aberta, resultado_de_conta
 from app.models import Conta, get_config, set_config
-from app.services.importacao import Proposta, propor_importacao
+from app.services.importacao import PagamentoSemFatura, Proposta, aplicar_importacao, propor_importacao
 from app.services.openfinance.pluggy import ClientePluggy, OpenFinanceErro
 
 SOBREPOSICAO_DIAS = 10
@@ -18,12 +18,16 @@ JANELA_INICIAL_DIAS = 45
 JANELA_ABERTA_FALLBACK_DIAS = 31
 AVISO_CONSENTIMENTO_DIAS = 30
 DESATUALIZADO_DIAS = 3
+INTERVALO_AUTO_SYNC = timedelta(hours=6)
 
 CHAVE_ITENS = "pluggy_itens"
 CHAVE_ULTIMA_SYNC = "pluggy_ultima_sync"
 CHAVE_STATUS = "pluggy_status_itens"
 CHAVE_VINCULOS = "pluggy_vinculos"
 CHAVE_NOMES = "pluggy_nomes_contas"
+CHAVE_AUTO_SYNC = "pluggy_auto_sync"
+CHAVE_ULTIMA_AUTO_SYNC = "pluggy_ultima_auto_sync"
+CHAVE_PENDENCIAS_AUTO = "pluggy_pendencias_auto"
 IGNORADO = "ignorado"
 
 
@@ -285,3 +289,85 @@ def propor_sincronizacao(s: Session, cliente: ClientePluggy, item_ids: list[str]
                 propor_para_conta(s, pc, conta, hoje, salvar_vinculo=False)
             propostas.append(pc)
     return propostas
+
+
+# ---------- sincronização automática (só aplica quando não há nada crítico) ----------
+
+def auto_sync_ativo(s: Session) -> bool:
+    return bool(get_config(s, CHAVE_AUTO_SYNC, True))
+
+
+def definir_auto_sync(s: Session, ativo: bool) -> None:
+    set_config(s, CHAVE_AUTO_SYNC, bool(ativo))
+
+
+def ultima_auto_sync(s: Session) -> datetime | None:
+    bruto = get_config(s, CHAVE_ULTIMA_AUTO_SYNC, None)
+    if not bruto:
+        return None
+    try:
+        return datetime.fromisoformat(str(bruto))
+    except ValueError:
+        return None
+
+
+def pendencias_auto(s: Session) -> list[str]:
+    return list(get_config(s, CHAVE_PENDENCIAS_AUTO, []) or [])
+
+
+def precisa_auto_sync(s: Session, agora: datetime, intervalo: timedelta = INTERVALO_AUTO_SYNC) -> bool:
+    ultima = ultima_auto_sync(s)
+    return ultima is None or (agora - ultima) >= intervalo
+
+
+def motivo_bloqueio_auto(pc: PropostaPorConta) -> str | None:
+    """Devolve o motivo se o cartão precisa de revisão manual; `None` quando é seguro aplicar sozinho."""
+    if pc.erro:
+        return pc.erro
+    if pc.conta is None:
+        return "cartão ainda não vinculado"
+    if pc.proposta is None:
+        return "proposta indisponível"
+    if pc.proposta.avisos:
+        return "; ".join(pc.proposta.avisos)
+    for ln in pc.proposta.linhas:
+        if (
+            ln.status == "pagamento_fatura"
+            and ln.conciliar_com_id is None
+            and ln.fatura_id is None
+            and not (ln.cartao_id and ln.fatura_competencia)
+        ):
+            return "há pagamento de fatura aguardando escolha da fatura"
+    return None
+
+
+def sincronizar_automatico(s: Session, cliente: ClientePluggy, agora: datetime, hoje: date) -> dict:
+    """Sincroniza todos os itens configurados e aplica automaticamente cada cartão sem pendência crítica.
+    Cartões com itens críticos (não vinculados, pagamento ambíguo, avisos) ficam registrados para revisão manual."""
+    itens = itens_configurados(s)
+    if not itens:
+        return {"novas": 0, "conciliadas": 0, "pendencias": []}
+    pcs = propor_sincronizacao(s, cliente, itens, hoje)
+    novas = conciliadas = 0
+    pendencias: list[str] = []
+    for pc in pcs:
+        if pc.ignorada:
+            continue
+        motivo = motivo_bloqueio_auto(pc)
+        if motivo is not None:
+            pendencias.append(f"{pc.nome_pluggy}: {motivo}")
+            continue
+        tem_acao = any(ln.marcada and ln.status != "duplicada" for ln in pc.proposta.linhas)
+        if tem_acao:
+            pc.proposta.nome_arquivo = f"Open Finance (auto) · {pc.nome_pluggy}"
+            try:
+                imp = aplicar_importacao(s, pc.proposta, None, hoje)
+                novas += imp.qtd_novas
+                conciliadas += imp.qtd_conciliadas
+            except PagamentoSemFatura:
+                pendencias.append(f"{pc.nome_pluggy}: há pagamento de fatura aguardando escolha da fatura")
+                continue
+        registrar_sincronizacao(s, pc.account_id, hoje)
+    set_config(s, CHAVE_ULTIMA_AUTO_SYNC, agora.replace(tzinfo=None).isoformat(timespec="seconds"))
+    set_config(s, CHAVE_PENDENCIAS_AUTO, pendencias)
+    return {"novas": novas, "conciliadas": conciliadas, "pendencias": pendencias}

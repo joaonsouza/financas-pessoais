@@ -297,6 +297,26 @@
     </form>
     <form method="post" action="/configuracoes/openfinance/testar"><button class="{{ botao }}"><i data-lucide="plug-zap" class="size-4"></i>Testar conexão</button></form>
   </section>
+  <section class="{{ cartao_css }} p-5 space-y-3 text-sm mt-6">
+    <h2 class="font-semibold">Sincronização automática</h2>
+    <p class="text-ink-muted">Roda em segundo plano a cada 6 horas (e ao abrir o app) e aplica automaticamente cartões já vinculados quando não houver nada crítico para confirmar. Se algum cartão tiver pagamento ambíguo, aviso ou não estiver vinculado, fica aguardando sua revisão em Importar.</p>
+    <form method="post" action="/configuracoes/openfinance/auto" class="flex flex-wrap items-center gap-3">
+      <label class="flex items-center gap-2 min-h-11 cursor-pointer">
+        <input type="checkbox" name="ativo" value="1" {% if of_auto_ativo %}checked{% endif %} class="{{ check_css }}">
+        Ativar sincronização automática
+      </label>
+      <button class="{{ botao }}"><i data-lucide="check" class="size-4"></i>Salvar</button>
+    </form>
+    {% if of_ultima_auto %}
+      <p class="text-ink-muted">Última verificação automática: {{ of_ultima_auto.strftime("%d/%m/%Y %H:%M") }}</p>
+    {% endif %}
+    {% if of_pendencias %}
+      <div role="alert" class="rounded-xl bg-warning/10 border border-warning/30 text-warning px-4 py-3 space-y-1">
+        <div class="font-medium">Aguardando revisão manual em <a href="/importar" class="underline">Importar</a>:</div>
+        <ul class="list-disc pl-5">{% for p in of_pendencias %}<li>{{ p }}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+  </section>
   {% if of_vinculos %}
     <section class="{{ cartao_css }} p-5 space-y-4 text-sm mt-6">
       <h2 class="font-semibold">Cartões vinculados e ignorados</h2>

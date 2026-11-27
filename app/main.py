@@ -23,10 +23,15 @@ from app.services.invest_carteira import (
 from app.services.metas import (
     migrar_para_caixinhas, migrar_provisoes_para_metas, recalcular_metas_automaticas, vincular_aportes_recorrentes,
 )
+from app.services.openfinance.pluggy import OpenFinanceErro, criar_cliente as criar_cliente_pluggy
+from app.services.openfinance.sincronizar import (
+    INTERVALO_AUTO_SYNC, auto_sync_ativo, itens_configurados, precisa_auto_sync, sincronizar_automatico,
+)
 from app.services.recorrencia import gerar_pendentes, reparar_vinculos
 from app.web.deps import Provedores
 from app.web.routes import ROTAS
 from app.web.routes.investimentos import atualizar_mercado
+from app.web.templating import OPEN_FINANCE_ATIVO
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +41,7 @@ HOSTS_LOCAIS = ("127.0.0.1", "localhost")
 INTERVALO_VERIFICACAO_BACKUP = 3600  # segundos
 INTERVALO_COTACOES = timedelta(minutes=15)  # igual à validade do cache de cotações
 INTERVALO_VERIFICACAO_COTACOES = 60  # segundos; o relógio de parede decide, então acordar do sleep já atualiza
+INTERVALO_VERIFICACAO_OPENFINANCE = 300  # segundos (5 min); o relógio decide pelo intervalo de 6 h
 PREFIXO_COPIA_ANTES_DAS_METAS = "financas.antes-metas-unificadas"  # + -AAAAMMDD-HHMMSS.db: não colide com cópia manual
 
 
@@ -128,6 +134,40 @@ async def _loop_cotacoes(fabrica) -> None:
         await asyncio.sleep(INTERVALO_VERIFICACAO_COTACOES)
 
 
+def sincronizar_openfinance_em_segundo_plano(fabrica, agora: datetime, hoje: date, cliente=None,
+                                             *, forcar: bool = False) -> dict | None:
+    """Sincroniza cartões do Open Finance quando não há pendência crítica. Nunca levanta."""
+    if modo_demo() or not OPEN_FINANCE_ATIVO:
+        return None
+    try:
+        with fabrica() as s:
+            if not auto_sync_ativo(s) or not itens_configurados(s):
+                return None
+            if not forcar and not precisa_auto_sync(s, agora, INTERVALO_AUTO_SYNC):
+                return None
+            cl = cliente or criar_cliente_pluggy()
+            if cl is None:
+                return None
+            res = sincronizar_automatico(s, cl, agora, hoje)
+            s.commit()
+            if res["novas"] or res["conciliadas"] or res["pendencias"]:
+                log.info("Open Finance (auto): %d novas, %d conciliadas, %d pendencias",
+                         res["novas"], res["conciliadas"], len(res["pendencias"]))
+            return res
+    except OpenFinanceErro as exc:
+        log.warning("Open Finance em segundo plano falhou: %s", exc)
+    except Exception:
+        log.exception("Open Finance em segundo plano falhou")
+    return None
+
+
+async def _loop_openfinance(fabrica) -> None:
+    while True:
+        agora = relogio.agora().replace(tzinfo=None)
+        await asyncio.to_thread(sincronizar_openfinance_em_segundo_plano, fabrica, agora, agora.date())
+        await asyncio.sleep(INTERVALO_VERIFICACAO_OPENFINANCE)
+
+
 def _pedido_bloqueado(request: Request) -> str | None:
     """O app não tem login e escuta só em 127.0.0.1; isto barra os dois jeitos de um site qualquer chegar nele
     pelo navegador do usuário:
@@ -168,6 +208,7 @@ def criar_app(url_banco: str | None = None, *, rotinas: bool = True) -> FastAPI:
             if db_path:  # banco de verdade: banco em memória (testes) não vai à rede
                 tarefas.append(asyncio.create_task(_loop_backup(fabrica, db_path)))
                 tarefas.append(asyncio.create_task(_loop_cotacoes(fabrica)))
+                tarefas.append(asyncio.create_task(_loop_openfinance(fabrica)))
         yield
         for tarefa in tarefas:
             tarefa.cancel()

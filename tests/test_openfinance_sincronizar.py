@@ -262,6 +262,93 @@ def test_dedup_mesma_fatura_com_deslocamento_maior_e_protege_fatura_paga(session
     assert fatura_11.status == "paga"  # intacta!
 
 
+def test_sincronizacao_automatica_aplica_sem_critico_e_nao_spamma_historico(session, contas):
+    from datetime import datetime
+    from app.models import Importacao
+    from app.services.openfinance.sincronizar import (
+        auto_sync_ativo, definir_auto_sync, pendencias_auto, precisa_auto_sync, sincronizar_automatico,
+    )
+
+    _, cartao = contas
+    adicionar_item(session, "it1")
+    vincular_conta(session, "acc-cartao-0001", cartao.id)
+    session.flush()
+
+    agora = datetime(2026, 10, 5, 10, 0)
+    assert auto_sync_ativo(session) and precisa_auto_sync(session, agora)
+    res = sincronizar_automatico(session, cliente_fake(), agora, HOJE_TESTE)
+    assert res["novas"] == 4 and res["pendencias"] == []
+    assert pendencias_auto(session) == []
+    assert not precisa_auto_sync(session, datetime(2026, 10, 5, 12, 0))
+    assert precisa_auto_sync(session, datetime(2026, 10, 5, 16, 0))
+    assert session.scalar(select(func.count(Importacao.id))) == 1
+
+    # 2a execucao (tudo duplicado): nao cria Importacao vazia no historico
+    res2 = sincronizar_automatico(session, cliente_fake(), datetime(2026, 10, 5, 17, 0), HOJE_TESTE)
+    assert res2["novas"] == 0 and res2["conciliadas"] == 0 and res2["pendencias"] == []
+    assert session.scalar(select(func.count(Importacao.id))) == 1
+
+    definir_auto_sync(session, False)
+    assert not auto_sync_ativo(session)
+
+
+def test_sincronizacao_automatica_bloqueia_cartao_nao_vinculado_ou_pagamento_ambiguo(session, contas):
+    from datetime import datetime
+    from app.services.faturas import obter_ou_criar_fatura
+    from app.services.openfinance.sincronizar import pendencias_auto, sincronizar_automatico
+
+    _, cartao = contas
+    adicionar_item(session, "it1")
+    session.flush()
+
+    # Cartao ainda nao vinculado -> nao grava e registra pendencia
+    res = sincronizar_automatico(session, cliente_fake(), datetime(2026, 10, 5, 10, 0), HOJE_TESTE)
+    assert res["novas"] == 0 and len(res["pendencias"]) == 1 and "não vinculado" in res["pendencias"][0]
+    assert pendencias_auto(session) == res["pendencias"]
+
+    # Cartao vinculado, mas com pagamento ambiguo (duas faturas abertas sem valor igual) -> bloqueia auto-apply
+    vincular_conta(session, "acc-cartao-0001", cartao.id)
+    obter_ou_criar_fatura(session, cartao, "2026-09")
+    obter_ou_criar_fatura(session, cartao, "2026-10")
+    session.flush()
+    pag_ambiguo = [
+        {"id": "p1", "date": "2026-10-03T00:00:00.000Z", "description": "Pagamento recebido",
+         "descriptionRaw": "PAGAMENTO RECEBIDO", "amount": -999.0, "type": "CREDIT", "status": "POSTED"},
+    ]
+    res2 = sincronizar_automatico(
+        session, cliente_fake(transacoes_cartao=pag_ambiguo), datetime(2026, 10, 5, 17, 0), HOJE_TESTE,
+    )
+    assert res2["novas"] == 0 and len(res2["pendencias"]) == 1 and "pagamento" in res2["pendencias"][0]
+
+
+def test_rotina_segundo_plano_aplica_e_nao_levanta_em_erro(app_teste, db, keyring_falso):
+    from datetime import datetime
+    from app import main
+    from app.services.openfinance.pluggy import KEYRING_ID, KEYRING_SEGREDO, KEYRING_SERVICO
+
+    corrente = nova_conta(db, "Corrente")
+    cartao = novo_cartao(db, "Cartão", pagadora=corrente, fechamento=8, vencimento=15)
+    adicionar_item(db, "it1")
+    vincular_conta(db, "acc-cartao-0001", cartao.id)
+    keyring_falso[(KEYRING_SERVICO, KEYRING_ID)] = "00000000-0000-4000-8000-000000008ea9"
+    keyring_falso[(KEYRING_SERVICO, KEYRING_SEGREDO)] = "segredo"
+    db.commit()
+
+    res = main.sincronizar_openfinance_em_segundo_plano(
+        app_teste.state.fabrica_sessao, datetime(2026, 10, 5, 10, 0), HOJE_TESTE, cliente_fake(),
+    )
+    assert res is not None and res["novas"] == 4
+
+    # Erro de rede nunca derruba o app
+    def cai(req):
+        raise httpx.ConnectError("sem rede")
+
+    cl_erro = ClientePluggy("i", "s", httpx.Client(transport=httpx.MockTransport(cai)))
+    assert main.sincronizar_openfinance_em_segundo_plano(
+        app_teste.state.fabrica_sessao, datetime(2026, 10, 5, 18, 0), HOJE_TESTE, cl_erro, forcar=True,
+    ) is None
+
+
 def test_duas_compras_iguais_dias_consecutivos_na_mesma_fonte_nao_duplicam(session, contas):
     _, cartao = contas
     dia1 = ResultadoLeitura(

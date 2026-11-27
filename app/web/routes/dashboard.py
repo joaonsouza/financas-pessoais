@@ -18,7 +18,7 @@ from app.services.orcamento import teto_mes
 from app.services.resumo_mes import a_pagar, despesas_por_categoria, totais_mes
 from app.services.saldos import saldo_liquido, saldos_contas
 from app.services.tela_inicial import COLUNAS, blocos_tela_inicial, salvar_tela_inicial
-from app.services.openfinance.sincronizar import itens_configurados, ultima_sincronizacao
+from app.services.openfinance.sincronizar import itens_configurados, pendencias_auto, ultima_sincronizacao
 from app.web.deps import get_hoje, get_session, mes_selecionado
 from app.web.templating import render
 
@@ -28,10 +28,15 @@ router = APIRouter()
 def _selo_sincronizacao(s: Session, hoje: date) -> str | None:
     """"há X" desde a última sincronização do Open Finance; só aparece quando há itens configurados."""
     ultima = ultima_sincronizacao(s)
+    pend = pendencias_auto(s)
     if ultima is None:
-        return "ainda não sincronizado" if itens_configurados(s) else None
-    dias = (hoje - ultima).days
-    return "hoje" if dias <= 0 else "há 1 dia" if dias == 1 else f"há {dias} dias"
+        base = "ainda não sincronizado" if itens_configurados(s) else None
+    else:
+        dias = (hoje - ultima).days
+        base = "hoje" if dias <= 0 else "há 1 dia" if dias == 1 else f"há {dias} dias"
+    if base and pend:
+        return f"{base} · revisão pendente"
+    return base
 
 
 @router.get("/", response_class=HTMLResponse)

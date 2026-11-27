@@ -14,7 +14,7 @@ from app.services.ia import obter_provedor, ultimos4_da_chave
 from app.services.mercado.brapi import ultimos4_do_token
 from app.services.mercado.cotacoes import ids_desatualizados
 from app.services.openfinance.pluggy import ultimos4_do_client_id
-from app.services.openfinance.sincronizar import itens_configurados, status_dos_itens
+from app.services.openfinance.sincronizar import itens_configurados, pendencias_auto, status_dos_itens
 from app.services.parcelas import teto_parcelas
 
 OK, AVISO, VAZIO = "ok", "aviso", "vazio"
@@ -103,10 +103,14 @@ def _openfinance(s: Session) -> Cartao:
                       ["Configuração incompleta: informe chaves e ao menos um item."])
     status = status_dos_itens(s)
     problemas = sum(1 for item_id in itens if item_id in status and not status[item_id].ok)
+    pendencias = pendencias_auto(s)
     linhas = [f"Client ID …{u4} · {_n(len(itens), 'conexão', 'conexões')} (cartões)"]
     if problemas:
         return Cartao("openfinance", "Open Finance", "landmark", AVISO,
                       linhas + [_n(problemas, "conexão precisa de atenção", "conexões precisam de atenção")])
+    if pendencias:
+        return Cartao("openfinance", "Open Finance", "landmark", AVISO,
+                      linhas + ["Há cartões aguardando revisão manual"])
     return Cartao("openfinance", "Open Finance", "landmark", OK, linhas)
 
 

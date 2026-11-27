@@ -217,6 +217,9 @@ def test_erro_de_rede_na_sincronizacao(client, db, app_teste, keyring_falso):
 # ---------- Dashboard ----------
 
 def test_selo_do_dashboard(client, db):
+    from app.models import set_config
+    from app.services.openfinance.sincronizar import CHAVE_PENDENCIAS_AUTO
+
     assert "Última sincronização" not in client.get("/").text
     adicionar_item(db, "item-1")
     db.commit()
@@ -226,3 +229,18 @@ def test_selo_do_dashboard(client, db):
     html = client.get("/").text
     assert "Última sincronização: há 3 dias" in html and 'href="/importar"' in html
     assert HOJE_TESTE == date(2026, 10, 5)
+    set_config(db, CHAVE_PENDENCIAS_AUTO, ["Cartão X: cartão ainda não vinculado"])
+    db.commit()
+    assert "revisão pendente" in client.get("/").text
+
+
+def test_toggle_sincronizacao_automatica(client, db):
+    from app.services.openfinance.sincronizar import auto_sync_ativo
+
+    assert auto_sync_ativo(db)
+    client.post("/configuracoes/openfinance/auto", data={})
+    db.expire_all()
+    assert not auto_sync_ativo(db)
+    client.post("/configuracoes/openfinance/auto", data={"ativo": "1"})
+    db.expire_all()
+    assert auto_sync_ativo(db)

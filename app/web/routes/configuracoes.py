@@ -34,8 +34,9 @@ from app.services.openfinance.pluggy import (
     ClientePluggy, OpenFinanceErro, criar_cliente, remover_chaves, salvar_chaves, ultimos4_do_client_id,
 )
 from app.services.openfinance.sincronizar import (
-    IGNORADO, adicionar_item, consultar_itens, desvincular_conta, itens_configurados,
-    nomes_contas_pluggy, remover_item, status_dos_itens, vinculos_pluggy,
+    IGNORADO, adicionar_item, auto_sync_ativo, consultar_itens, definir_auto_sync, desvincular_conta,
+    itens_configurados, nomes_contas_pluggy, pendencias_auto, remover_item, status_dos_itens,
+    ultima_auto_sync, vinculos_pluggy,
 )
 from app.web.deps import Provedores, get_agora, get_hoje, get_provedores, get_session
 from app.web.templating import render
@@ -110,6 +111,9 @@ def _tela(request: Request, s: Session, hoje: date, aba: str = "categorias", err
         "of_itens": itens_configurados(s) if aba == "openfinance" else [],
         "of_status": status_dos_itens(s) if aba == "openfinance" else {},
         "of_vinculos": _vinculos_openfinance(s) if aba == "openfinance" else [],
+        "of_auto_ativo": auto_sync_ativo(s) if aba == "openfinance" else True,
+        "of_ultima_auto": ultima_auto_sync(s) if aba == "openfinance" else None,
+        "of_pendencias": pendencias_auto(s) if aba == "openfinance" else [],
     }, status_code=status_code)
 
 
@@ -614,6 +618,14 @@ async def tirar_item_pluggy(request: Request, s: Session = Depends(get_session))
 async def tirar_vinculo_pluggy(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
     desvincular_conta(s, _campo(form, "account_id"))
+    s.commit()
+    return _voltar("openfinance")
+
+
+@router.post("/openfinance/auto", response_class=HTMLResponse)
+async def configurar_auto_sync_pluggy(request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    definir_auto_sync(s, bool(form.get("ativo")))
     s.commit()
     return _voltar("openfinance")
 
