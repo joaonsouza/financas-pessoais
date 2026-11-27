@@ -25,6 +25,7 @@ class TransacaoBruta:
     dica_categoria: str | None = None   # ex.: categoria do Itaú ("ALIMENTAÇÃO")
     portador: str | None = None          # ex.: final do cartão adicional "1234"
     tipo_sugerido: str | None = None     # "pagamento_fatura" | "transferencia" | "receita" | "despesa" | "encargo"
+    competencia_fatura: str | None = None  # competência desta linha (ex.: Open Finance com várias faturas)
 
 
 @dataclass

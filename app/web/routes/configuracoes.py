@@ -34,7 +34,8 @@ from app.services.openfinance.pluggy import (
     ClientePluggy, OpenFinanceErro, criar_cliente, remover_chaves, salvar_chaves, ultimos4_do_client_id,
 )
 from app.services.openfinance.sincronizar import (
-    adicionar_item, consultar_itens, itens_configurados, remover_item, status_dos_itens,
+    IGNORADO, adicionar_item, consultar_itens, desvincular_conta, itens_configurados,
+    nomes_contas_pluggy, remover_item, status_dos_itens, vinculos_pluggy,
 )
 from app.web.deps import Provedores, get_agora, get_hoje, get_provedores, get_session
 from app.web.templating import render
@@ -108,7 +109,28 @@ def _tela(request: Request, s: Session, hoje: date, aba: str = "categorias", err
         "of_ultimos4": ultimos4_do_client_id() if aba == "openfinance" else None,
         "of_itens": itens_configurados(s) if aba == "openfinance" else [],
         "of_status": status_dos_itens(s) if aba == "openfinance" else {},
+        "of_vinculos": _vinculos_openfinance(s) if aba == "openfinance" else [],
     }, status_code=status_code)
+
+
+def _vinculos_openfinance(s: Session) -> list[dict]:
+    from app.models import Conta
+
+    mapa = vinculos_pluggy(s)
+    if not mapa:
+        return []
+    nomes = nomes_contas_pluggy(s)
+    contas = {c.id: c.nome for c in s.scalars(select(Conta).where(Conta.ativa))}
+    saida = []
+    for account_id, val in sorted(mapa.items(), key=lambda kv: (nomes.get(kv[0]) or kv[0]).casefold()):
+        ignorado = val == IGNORADO
+        saida.append({
+            "account_id": account_id,
+            "nome_pluggy": nomes.get(account_id) or account_id,
+            "ignorado": ignorado,
+            "conta_nome": None if ignorado else contas.get(val, f"Cartão #{val}"),
+        })
+    return saida
 
 
 def _voltar(aba: str) -> RedirectResponse:
@@ -584,6 +606,14 @@ async def novo_item_pluggy(request: Request, s: Session = Depends(get_session), 
 async def tirar_item_pluggy(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
     remover_item(s, _campo(form, "item_id"))
+    s.commit()
+    return _voltar("openfinance")
+
+
+@router.post("/openfinance/vinculos/remover", response_class=HTMLResponse)
+async def tirar_vinculo_pluggy(request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    desvincular_conta(s, _campo(form, "account_id"))
     s.commit()
     return _voltar("openfinance")
 

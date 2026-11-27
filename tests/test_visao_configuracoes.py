@@ -68,3 +68,16 @@ def test_salvar_preferencias(client, db):
     assert r.status_code == 422 and "somar 100%" in r.text
     db.expire_all()
     assert teto_parcelas(db) == 150000                       # nada gravado quando dá erro
+
+
+def test_visao_geral_openfinance(db, tmp_path, keyring_falso):
+    from app.services.openfinance.pluggy import KEYRING_ID, KEYRING_SEGREDO, KEYRING_SERVICO
+    from app.services.openfinance.sincronizar import adicionar_item
+
+    assert _por_chave(visao_geral(db, tmp_path, True))["openfinance"].estado == "vazio"
+    keyring_falso[(KEYRING_SERVICO, KEYRING_ID)] = "00000000-0000-4000-8000-000000008ea9"
+    keyring_falso[(KEYRING_SERVICO, KEYRING_SEGREDO)] = "segredo"
+    assert _por_chave(visao_geral(db, tmp_path, True))["openfinance"].estado == "aviso"
+    adicionar_item(db, "item-1")
+    of = _por_chave(visao_geral(db, tmp_path, True))["openfinance"]
+    assert of.estado == "ok" and "8ea9" in of.linhas[0] and "1 conexão" in of.linhas[0]

@@ -13,6 +13,8 @@ from app.services.gemini import ultimos4_gemini
 from app.services.ia import obter_provedor, ultimos4_da_chave
 from app.services.mercado.brapi import ultimos4_do_token
 from app.services.mercado.cotacoes import ids_desatualizados
+from app.services.openfinance.pluggy import ultimos4_do_client_id
+from app.services.openfinance.sincronizar import itens_configurados, status_dos_itens
 from app.services.parcelas import teto_parcelas
 
 OK, AVISO, VAZIO = "ok", "aviso", "vazio"
@@ -91,5 +93,25 @@ def _preferencias(s: Session) -> Cartao:
                   [f"Teto de parcelas: {formatar_reais(teto_parcelas(s))}/mês · 50/30/20: {a} · {b} · {c}"])
 
 
+def _openfinance(s: Session) -> Cartao:
+    u4 = ultimos4_do_client_id()
+    itens = itens_configurados(s)
+    if not u4 and not itens:
+        return Cartao("openfinance", "Open Finance", "landmark", VAZIO, ["Não configurado (opcional)."])
+    if not u4 or not itens:
+        return Cartao("openfinance", "Open Finance", "landmark", AVISO,
+                      ["Configuração incompleta: informe chaves e ao menos um item."])
+    status = status_dos_itens(s)
+    problemas = sum(1 for item_id in itens if item_id in status and not status[item_id].ok)
+    linhas = [f"Client ID …{u4} · {_n(len(itens), 'conexão', 'conexões')} (cartões)"]
+    if problemas:
+        return Cartao("openfinance", "Open Finance", "landmark", AVISO,
+                      linhas + [_n(problemas, "conexão precisa de atenção", "conexões precisam de atenção")])
+    return Cartao("openfinance", "Open Finance", "landmark", OK, linhas)
+
+
 def visao_geral(s: Session, pasta_backup: Path, backup_disponivel: bool) -> list[Cartao]:
-    return [_backup(s, pasta_backup, backup_disponivel), _ia(s), _categorias(s), _investimentos(s), _preferencias(s)]
+    return [
+        _backup(s, pasta_backup, backup_disponivel), _ia(s), _categorias(s),
+        _investimentos(s), _openfinance(s), _preferencias(s),
+    ]

@@ -26,6 +26,8 @@ from app.services.openfinance.pluggy import ClientePluggy, OpenFinanceErro, cria
 from app.services.openfinance.sincronizar import (
     PropostaPorConta,
     StatusItem,
+    desvincular_conta,
+    ignorar_conta,
     itens_configurados,
     propor_para_conta,
     propor_sincronizacao,
@@ -406,9 +408,66 @@ async def vincular_conta_pluggy(token: str, idx: int, request: Request, s: Sessi
         return _tela_grupo(request, s, token, grupo, erro="Escolha a conta ou o cartão.", status_code=422)
     try:
         propor_para_conta(s, pc, conta, hoje)
+        s.commit()  # persiste vínculo em config["pluggy_vinculos"]
     except ValueError as exc:
+        s.rollback()
         return _tela_grupo(request, s, token, grupo, erro=str(exc), status_code=422)
     _guardar_entrada(request, grupo, idx)
+    return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
+
+
+@router.post("/sincronizacao/{token}/{idx:int}/ignorar")
+def ignorar_conta_pluggy(token: str, idx: int, request: Request, s: Session = Depends(get_session),
+                         hoje: date = Depends(get_hoje)):
+    grupo = _grupo(request, token)
+    if grupo is None or not 0 <= idx < len(grupo.pcs):
+        return _tela_inicial(request, s, hoje, status_code=404, erro="Essa sincronização expirou. Sincronize de novo.")
+    pc = grupo.pcs[idx]
+    ignorar_conta(s, pc.account_id)
+    s.commit()
+    pc.ignorada = True
+    pc.proposta = None
+    pc.conta = None
+    tok = grupo.tokens.pop(idx, None)
+    if tok:
+        _armazem(request).remover(tok)
+    return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
+
+
+@router.post("/sincronizacao/{token}/{idx:int}/reativar")
+def reativar_conta_pluggy(token: str, idx: int, request: Request, s: Session = Depends(get_session),
+                          hoje: date = Depends(get_hoje)):
+    grupo = _grupo(request, token)
+    if grupo is None or not 0 <= idx < len(grupo.pcs):
+        return _tela_inicial(request, s, hoje, status_code=404, erro="Essa sincronização expirou. Sincronize de novo.")
+    pc = grupo.pcs[idx]
+    desvincular_conta(s, pc.account_id)
+    s.commit()
+    pc.ignorada = False
+    if pc.resultado is None:
+        cliente = _cliente_pluggy(request)
+        if cliente is not None:
+            try:
+                from datetime import timedelta
+                from app.importers.pluggy_ import inferir_fatura_aberta, resultado_de_conta
+                from app.services.openfinance.sincronizar import JANELA_ABERTA_FALLBACK_DIAS, JANELA_INICIAL_DIAS
+
+                contas_pluggy = cliente.contas(pc.item_id)
+                cj = next((c for c in contas_pluggy if str(c.get("id")) == pc.account_id), None)
+                if cj is not None:
+                    faturas = cliente.faturas(pc.account_id)
+                    comp_aberta, fech_aberta = inferir_fatura_aberta(faturas, hoje=hoje)
+                    inicio = hoje - timedelta(days=JANELA_INICIAL_DIAS)
+                    ate = max(hoje, fech_aberta) if fech_aberta else hoje + timedelta(days=JANELA_ABERTA_FALLBACK_DIAS)
+                    transacoes = cliente.transacoes(pc.account_id, inicio, ate)
+                    pc.desde, pc.ate = inicio, ate
+                    pc.conta_json, pc.transacoes_json, pc.faturas_json = cj, transacoes, faturas
+                    pc.resultado = resultado_de_conta(
+                        cj, transacoes, faturas, representa_fatura=False,
+                        fechamento_aberta=fech_aberta, competencia_aberta=comp_aberta, incluir_pendentes=True,
+                    )
+            except OpenFinanceErro as exc:
+                pc.erro = str(exc)
     return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
 
 

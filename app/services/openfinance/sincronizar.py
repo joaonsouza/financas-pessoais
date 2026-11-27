@@ -1,4 +1,4 @@
-"""Sincronização Open Finance: busca na Pluggy e monta uma proposta de importação por conta (nada é gravado)."""
+"""Sincronização Open Finance (cartões): busca na Pluggy e monta uma proposta por cartão (nada é gravado)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -7,20 +7,24 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.importers.pluggy_ import identificador_da_conta, resultado_de_conta
 from app.importers.base import ResultadoLeitura
+from app.importers.pluggy_ import identificador_da_conta, inferir_fatura_aberta, resultado_de_conta
 from app.models import Conta, get_config, set_config
 from app.services.importacao import Proposta, propor_importacao
 from app.services.openfinance.pluggy import ClientePluggy, OpenFinanceErro
 
-SOBREPOSICAO_DIAS = 7
-JANELA_INICIAL_DIAS = 90
+SOBREPOSICAO_DIAS = 10
+JANELA_INICIAL_DIAS = 45
+JANELA_ABERTA_FALLBACK_DIAS = 31
 AVISO_CONSENTIMENTO_DIAS = 30
 DESATUALIZADO_DIAS = 3
 
 CHAVE_ITENS = "pluggy_itens"
 CHAVE_ULTIMA_SYNC = "pluggy_ultima_sync"
 CHAVE_STATUS = "pluggy_status_itens"
+CHAVE_VINCULOS = "pluggy_vinculos"
+CHAVE_NOMES = "pluggy_nomes_contas"
+IGNORADO = "ignorado"
 
 
 @dataclass
@@ -43,14 +47,18 @@ class PropostaPorConta:
     item_id: str
     account_id: str
     nome_pluggy: str
-    tipo: str                                  # "cartao" | "corrente"
+    tipo: str                                  # "cartao"
     desde: date
     ate: date
     resultado: ResultadoLeitura | None = None
-    conta: Conta | None = None                 # vínculo (identificador_externo); None = o usuário escolhe
+    conta: Conta | None = None                 # vínculo em config["pluggy_vinculos"]; None = o usuário escolhe
     proposta: Proposta | None = None
     candidatas: list[Conta] = field(default_factory=list)
     erro: str | None = None
+    ignorada: bool = False
+    conta_json: dict | None = field(default=None, repr=False)
+    transacoes_json: list[dict] = field(default_factory=list, repr=False)
+    faturas_json: list[dict] = field(default_factory=list, repr=False)
 
 
 def itens_configurados(s: Session) -> list[str]:
@@ -70,6 +78,48 @@ def remover_item(s: Session, item_id: str) -> None:
     set_config(s, CHAVE_ITENS, [i for i in itens_configurados(s) if i != item_id])
     status = {k: v for k, v in (get_config(s, CHAVE_STATUS, {}) or {}).items() if k != item_id}
     set_config(s, CHAVE_STATUS, status)
+
+
+# ---------- vínculos em config (preserva Conta.identificador_externo dos arquivos) ----------
+
+def vinculos_pluggy(s: Session) -> dict[str, int | str]:
+    return dict(get_config(s, CHAVE_VINCULOS, {}) or {})
+
+
+def vincular_conta(s: Session, account_id: str, conta_id: int) -> None:
+    mapa = vinculos_pluggy(s)
+    mapa[account_id] = int(conta_id)
+    set_config(s, CHAVE_VINCULOS, mapa)
+
+
+def ignorar_conta(s: Session, account_id: str) -> None:
+    mapa = vinculos_pluggy(s)
+    mapa[account_id] = IGNORADO
+    set_config(s, CHAVE_VINCULOS, mapa)
+
+
+def desvincular_conta(s: Session, account_id: str) -> None:
+    mapa = vinculos_pluggy(s)
+    if account_id in mapa:
+        del mapa[account_id]
+        set_config(s, CHAVE_VINCULOS, mapa)
+
+
+def conta_ignorada(s: Session, account_id: str) -> bool:
+    return vinculos_pluggy(s).get(account_id) == IGNORADO
+
+
+def nomes_contas_pluggy(s: Session) -> dict[str, str]:
+    return dict(get_config(s, CHAVE_NOMES, {}) or {})
+
+
+def _salvar_nome_conta(s: Session, account_id: str, nome: str) -> None:
+    if not nome:
+        return
+    nomes = nomes_contas_pluggy(s)
+    if nomes.get(account_id) != nome:
+        nomes[account_id] = nome
+        set_config(s, CHAVE_NOMES, nomes)
 
 
 # ---------- status dos itens ----------
@@ -143,21 +193,43 @@ def ultima_sincronizacao(s: Session) -> date | None:
 # ---------- proposta ----------
 
 def _conta_vinculada(s: Session, account_id: str) -> Conta | None:
-    return s.scalar(select(Conta).where(Conta.identificador_externo == identificador_da_conta(account_id),
-                                        Conta.ativa))
+    valor = vinculos_pluggy(s).get(account_id)
+    if valor == IGNORADO:
+        return None
+    if isinstance(valor, int):
+        conta = s.get(Conta, valor)
+        if conta is not None and conta.ativa and conta.tipo == "cartao":
+            return conta
+    # compatibilidade com vínculos antigos gravados em Conta.identificador_externo
+    return s.scalar(select(Conta).where(
+        Conta.identificador_externo == identificador_da_conta(account_id),
+        Conta.ativa, Conta.tipo == "cartao",
+    ))
 
 
-def _janela(s: Session, account_id: str, conta: Conta | None, hoje: date, desde: date | None) -> date:
+def _janela_inicio(s: Session, account_id: str, hoje: date, desde: date | None) -> date:
     if desde is not None:
         return desde
     ultima = ultima_sync_da_conta(s, account_id)
     if ultima is not None:
         return ultima - timedelta(days=SOBREPOSICAO_DIAS)  # a deduplicação absorve a sobreposição
-    return conta.data_saldo_inicial if conta is not None else hoje - timedelta(days=JANELA_INICIAL_DIAS)
+    return hoje - timedelta(days=JANELA_INICIAL_DIAS)
 
 
-def propor_para_conta(s: Session, pc: PropostaPorConta, conta: Conta, hoje: date) -> PropostaPorConta:
-    """Gera a proposta de uma conta já escolhida (vínculo existente ou escolhido na tela)."""
+def propor_para_conta(s: Session, pc: PropostaPorConta, conta: Conta, hoje: date, *,
+                      salvar_vinculo: bool = True) -> PropostaPorConta:
+    """Gera a proposta de um cartão já escolhido (vínculo existente ou escolhido na tela)."""
+    if salvar_vinculo:
+        vincular_conta(s, pc.account_id, conta.id)
+    if pc.conta_json is not None:
+        comp_aberta, fech_aberta = inferir_fatura_aberta(
+            pc.faturas_json, dia_fechamento=conta.dia_fechamento, hoje=hoje,
+        )
+        pc.resultado = resultado_de_conta(
+            pc.conta_json, pc.transacoes_json, pc.faturas_json,
+            representa_fatura=False, fechamento_aberta=fech_aberta,
+            competencia_aberta=comp_aberta, incluir_pendentes=True,
+        )
     pc.conta = conta
     pc.proposta = propor_importacao(s, pc.resultado, conta, hoje,
                                     nome_arquivo=f"Open Finance · {pc.nome_pluggy}")
@@ -166,34 +238,50 @@ def propor_para_conta(s: Session, pc: PropostaPorConta, conta: Conta, hoje: date
 
 def propor_sincronizacao(s: Session, cliente: ClientePluggy, item_ids: list[str], hoje: date,
                          desde: date | None = None) -> list[PropostaPorConta]:
-    """Uma proposta por conta/cartão de cada item. Sem vínculo, `proposta` fica vazia e `candidatas` lista as
-    contas do tipo certo para o usuário escolher. Registra também o status dos itens."""
+    """Uma proposta por cartão de crédito (`type == 'CREDIT'`) de cada item. Contas correntes e investimentos são
+    ignorados. Cartões marcados como ignorados não buscam transações e aparecem com `ignorada=True`."""
     consultar_itens(s, cliente, item_ids, hoje)
-    contas_app = list(s.scalars(select(Conta).where(Conta.ativa).order_by(Conta.nome)))
+    cartoes_app = list(s.scalars(select(Conta).where(Conta.ativa, Conta.tipo == "cartao").order_by(Conta.nome)))
     propostas: list[PropostaPorConta] = []
     for item_id in item_ids:
         try:
             contas_pluggy = cliente.contas(item_id)
         except OpenFinanceErro as exc:
-            propostas.append(PropostaPorConta(item_id, "", item_id, "corrente", hoje, hoje, erro=str(exc)))
+            propostas.append(PropostaPorConta(item_id, "", item_id, "cartao", hoje, hoje, erro=str(exc)))
             continue
         for cj in contas_pluggy:
-            account_id = str(cj["id"])
-            cartao = cj.get("type") == "CREDIT"
-            conta = _conta_vinculada(s, account_id)
-            inicio = _janela(s, account_id, conta, hoje, desde)
-            nome = cj.get("name") or account_id
-            pc = PropostaPorConta(item_id, account_id, nome, "cartao" if cartao else "corrente", inicio, hoje,
-                                  candidatas=[c for c in contas_app if (c.tipo == "cartao") == cartao])
-            try:
-                transacoes = cliente.transacoes(account_id, inicio, hoje)
-                faturas = cliente.faturas(account_id) if cartao else []
-            except OpenFinanceErro as exc:
-                pc.erro = str(exc)
-                propostas.append(pc)
+            if cj.get("type") != "CREDIT":
                 continue
-            pc.resultado = resultado_de_conta(cj, transacoes, faturas, representa_fatura=False)
+            account_id = str(cj["id"])
+            nome = cj.get("name") or account_id
+            _salvar_nome_conta(s, account_id, nome)
+            if conta_ignorada(s, account_id):
+                propostas.append(PropostaPorConta(item_id, account_id, nome, "cartao", hoje, hoje,
+                                                  candidatas=list(cartoes_app), ignorada=True))
+                continue
+            conta = _conta_vinculada(s, account_id)
+            inicio = _janela_inicio(s, account_id, hoje, desde)
+            try:
+                faturas = cliente.faturas(account_id)
+                comp_aberta, fech_aberta = inferir_fatura_aberta(
+                    faturas, dia_fechamento=conta.dia_fechamento if conta else None, hoje=hoje,
+                )
+                ate = max(hoje, fech_aberta) if fech_aberta else hoje + timedelta(days=JANELA_ABERTA_FALLBACK_DIAS)
+                transacoes = cliente.transacoes(account_id, inicio, ate)
+            except OpenFinanceErro as exc:
+                propostas.append(PropostaPorConta(item_id, account_id, nome, "cartao", inicio, hoje,
+                                                  candidatas=list(cartoes_app), erro=str(exc)))
+                continue
+            pc = PropostaPorConta(
+                item_id, account_id, nome, "cartao", inicio, ate,
+                candidatas=list(cartoes_app),
+                conta_json=cj, transacoes_json=transacoes, faturas_json=faturas,
+            )
+            pc.resultado = resultado_de_conta(
+                cj, transacoes, faturas, representa_fatura=False,
+                fechamento_aberta=fech_aberta, competencia_aberta=comp_aberta, incluir_pendentes=True,
+            )
             if conta is not None:
-                propor_para_conta(s, pc, conta, hoje)
+                propor_para_conta(s, pc, conta, hoje, salvar_vinculo=False)
             propostas.append(pc)
     return propostas
