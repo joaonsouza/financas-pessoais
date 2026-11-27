@@ -169,6 +169,7 @@ def _duplicadas(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
 
 
 DIAS_OUTRA_FONTE = 2
+DIAS_OUTRA_FONTE_MESMA_FATURA = 15
 DIAS_PARCELA_OUTRA_FONTE = 35
 TOLERANCIA_CENTAVO_OUTRA_FONTE = 1  # Open Finance (4 casas decimais) vs OFX (truncado em 2 casas)
 _STOPWORDS_FONTE = {"DE", "DA", "DO", "DAS", "DOS", "EM", "NO", "NA", "POR", "PARA", "COM", "COMPRA", "PAGAMENTO"}
@@ -240,12 +241,17 @@ def _duplicadas_outra_fonte(s: Session, conta: Conta, linhas: list[LinhaProposta
                 ln.status, ln.marcada, ln.rotulo = "duplicada", False, "Duplicada (já importada por outro arquivo)"
                 break
 
-    # passo 2: outra fonte com deslocamento de até ±2 dias (UTC/efetivação) e ±1 centavo (4 casas vs 2 casas)
+    # passo 2: outra fonte com deslocamento de data (±2 dias geral, ou ±15 dias na mesma fatura) e ±1 centavo
     if origem_atual:
         for ln in linhas:
             if ln.status != "nova" or ln.transacao.tipo_sugerido == "pagamento_fatura":
                 continue
             t = ln.transacao
+            comp_ln = (
+                t.competencia_fatura
+                or competencia_arquivo
+                or (competencia_na_data(s, conta, t.data) if conta.dia_fechamento else None)
+            )
             melhor = None
             for it in itens:
                 if it["id"] in usados or it["origem"] == origem_atual:
@@ -256,13 +262,15 @@ def _duplicadas_outra_fonte(s: Session, conta: Conta, linhas: list[LinhaProposta
                 if dif_v > TOLERANCIA_CENTAVO_OUTRA_FONTE:
                     continue
                 dias = abs((it["data"] - t.data).days)
-                if dias > DIAS_OUTRA_FONTE:
+                mesma_fatura = comp_ln is not None and it["comp"] == comp_ln
+                limite_dias = DIAS_OUTRA_FONTE_MESMA_FATURA if mesma_fatura else DIAS_OUTRA_FONTE
+                if dias > limite_dias:
                     continue
                 if t.parcela_num and it["parcela_num"] and it["parcela_num"] != t.parcela_num:
                     continue
                 if not _descricoes_parecem_outra_fonte(it["descricao"], t.descricao):
                     continue
-                chave = (dif_v, dias)
+                chave = (0 if mesma_fatura else 1, dif_v, dias)
                 if melhor is None or chave < melhor[0]:
                     melhor = (chave, it)
             if melhor is not None:
@@ -535,7 +543,8 @@ def _conciliar(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
             casa_parcela = bool(
                 t.parcela_num and t.parcela_total and p.parcela_num == t.parcela_num
                 and p.parcela_total == t.parcela_total
-                and _prefixo_comum(normalizar_descricao(p.descricao), ln.descricao_norm) >= PREFIXO_PARCELA)
+                and dif <= max(TOLERANCIA_PARCELA, abs(t.valor) // 100)
+                and _descricoes_parecem(p.descricao, t.descricao))
             if casa_parcela:
                 pares.append(((0, dias, dif), ln.indice, p.id))
                 continue
@@ -645,31 +654,34 @@ def _transferencias(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> No
 
 def _parcelas_futuras(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
     # o começo da descrição sozinho confunde lojas parecidas ("Jim.Com* Sophistique" e "Jim.Com* B R de Olive"):
-    # a parcela só já existe se o valor também bate (com folga para o centavo de arredondamento entre parcelas)
-    existentes: dict[tuple, list[int]] = defaultdict(list)
+    # a parcela só já existe se a descrição parece (sem depender de espaços) e o valor também bate
+    existentes: dict[tuple[int, int], list[tuple[str, int]]] = defaultdict(list)
     for d, total, num, valor in s.execute(
             select(Lancamento.descricao, Lancamento.parcela_total, Lancamento.parcela_num, Lancamento.valor)
             .where(Lancamento.conta_id == conta.id, Lancamento.parcela_num.is_not(None),
                    Lancamento.status != "cancelado")):
-        existentes[(normalizar_descricao(d)[:PREFIXO_PARCELA], total, num)].append(valor)
+        existentes[(total, num)].append((d, valor))
 
-    def ja_existe(chave: tuple, valor: int) -> bool:
-        return any(abs(v - valor) <= max(TOLERANCIA_PARCELA, abs(valor) // 100) for v in existentes.get(chave, ()))
+    def ja_existe(desc: str, total: int, num: int, valor: int) -> bool:
+        tol = max(TOLERANCIA_PARCELA, abs(valor) // 100)
+        return any(
+            abs(v - valor) <= tol and _descricoes_parecem(d_ex, desc)
+            for d_ex, v in existentes.get((total, num), ())
+        )
 
     # inclui parcelas presentes neste próprio lote para não duplicar futuras quando 1/3 e 2/3 vêm juntas
     candidatas = [ln for ln in linhas if ln.status == "nova" and ln.transacao.parcela_num and ln.transacao.parcela_total]
     for ln in candidatas:
         t = ln.transacao
-        existentes[(ln.descricao_norm[:PREFIXO_PARCELA], t.parcela_total, t.parcela_num)].append(t.valor)
+        existentes[(t.parcela_total, t.parcela_num)].append((t.descricao, t.valor))
     for ln in sorted(candidatas, key=lambda x: x.transacao.parcela_num, reverse=True):
         t = ln.transacao
         ln.status, ln.rotulo = "parcela", f"Parcela {t.parcela_num}/{t.parcela_total}"
-        chave = ln.descricao_norm[:PREFIXO_PARCELA]
         futuras: list[int] = []
         for n in range(t.parcela_num + 1, t.parcela_total + 1):
-            if not ja_existe((chave, t.parcela_total, n), t.valor):
+            if not ja_existe(t.descricao, t.parcela_total, n, t.valor):
                 futuras.append(n)
-                existentes[(chave, t.parcela_total, n)].append(t.valor)
+                existentes[(t.parcela_total, n)].append((t.descricao, t.valor))
         ln.parcelas_futuras = futuras
 
 
@@ -719,6 +731,10 @@ def propor_importacao(s: Session, resultado: ResultadoLeitura, conta: Conta, hoj
     _parcelas_futuras(s, conta, linhas)
     _estornos(s, conta, linhas)
     if eh_cartao:
+        faturas_pagas = (
+            set(s.scalars(select(Fatura.competencia).where(Fatura.cartao_id == conta.id, Fatura.status == "paga")))
+            if resultado.origem == "openfinance" else set()
+        )
         for ln in linhas:
             if ln.status in ("nova", "parcela", "duplicada", "conciliar") and conta.dia_fechamento:
                 ln.fatura_competencia = (
@@ -727,6 +743,9 @@ def propor_importacao(s: Session, resultado: ResultadoLeitura, conta: Conta, hoj
             if ln.transacao.tipo_sugerido == "saldo_anterior" and ln.status == "nova":
                 ln.ignorar = True
                 ln.rotulo = "Saldo da fatura anterior · não é compra (entra ignorado)"
+            elif ln.fatura_competencia in faturas_pagas and ln.status in ("nova", "parcela", "conciliar"):
+                ln.marcada = False
+                ln.rotulo = f"{ln.rotulo} · fatura já paga (desmarcada)" if ln.rotulo else "Fatura já paga (desmarcada)"
 
     proposta = Proposta(resultado=resultado, conta=conta, linhas=linhas, nome_arquivo=nome_arquivo,
                         hash_arquivo=hash_arquivo, avisos=list(resultado.avisos))
@@ -909,8 +928,10 @@ def aplicar_importacao(s: Session, proposta: Proposta, escolhas: Escolhas | None
                 if p.fatura_id:
                     faturas_tocadas.add(p.fatura_id)
                 if conta.tipo == "cartao" and p.fatura_id and ln.fatura_competencia:
-                    # a data nova pode cair em outra fatura
-                    p.fatura_id = fatura_de(conta, ln.fatura_competencia).id
+                    # a data nova pode cair em outra fatura, mas nunca puxa pendente para dentro de fatura já paga
+                    destino = fatura_de(conta, ln.fatura_competencia)
+                    if destino.status != "paga":
+                        p.fatura_id = destino.id
                 conciliadas += 1
                 continue
             if status == "transferencia":

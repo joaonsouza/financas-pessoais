@@ -195,6 +195,73 @@ def test_dedup_cruzada_nutag_e_arredondamento_1_centavo(session, contas):
     assert [ln.status for ln in prop.linhas] == ["duplicada", "duplicada"]
 
 
+def test_concilia_parcelas_com_nome_colado_do_pdf_e_prefixo_pix_do_nubank(session, contas):
+    _, cartao = contas
+    # Pendentes vindas de PDF (sem espaço) e OFX Nubank (prefixo "Pix no Crédito - ")
+    pdf = ResultadoLeitura(
+        origem="pdf", banco="itau", tipo_conta="cartao", identificador_conta="1905",
+        competencia_fatura="2026-11",
+        transacoes=[
+            TransacaoBruta(date(2026, 10, 22), "LATAMAIR*HPYWIJ", "LATAMAIR*HPYWIJ 02/10", -25005,
+                           id_externo="pdf-1", parcela_num=2, parcela_total=10),
+            TransacaoBruta(date(2026, 10, 25), "Pix no Crédito - NOMAD FINTECH INC",
+                           "Pix no Crédito - NOMAD FINTECH INC 3/4", -13777,
+                           id_externo="ofx-1", parcela_num=3, parcela_total=4),
+        ],
+    )
+    aplicar_importacao(session, propor_importacao(session, pdf, cartao, date(2026, 11, 1)), hoje=date(2026, 11, 1))
+    session.flush()
+
+    of_res = ResultadoLeitura(
+        origem="openfinance", banco=None, tipo_conta="cartao", identificador_conta="pluggy:acc",
+        transacoes=[
+            TransacaoBruta(date(2026, 11, 30), "LATAM AIR*HPYWIJ", "LATAM AIR*HPYWIJ 03/10", -25005,
+                           id_externo="pl-latam", parcela_num=3, parcela_total=10, competencia_fatura="2026-12"),
+            TransacaoBruta(date(2026, 11, 24), "NOMAD FINTECH INC", "NOMAD FINTECH INC 4/4", -13778,
+                           id_externo="pl-nomad", parcela_num=4, parcela_total=4, competencia_fatura="2026-12"),
+        ],
+    )
+    prop = propor_importacao(session, of_res, cartao, date(2026, 11, 27))
+    assert [ln.status for ln in prop.linhas] == ["conciliar", "conciliar"]
+
+
+def test_dedup_mesma_fatura_com_deslocamento_maior_e_protege_fatura_paga(session, contas):
+    corrente, cartao = contas
+    from app.services.faturas import fatura_existente, pagar_fatura
+
+    ofx = ResultadoLeitura(
+        origem="ofx", banco="nubank", tipo_conta="cartao", identificador_conta="5cd0",
+        competencia_fatura="2026-11",
+        transacoes=[
+            TransacaoBruta(date(2026, 11, 1), "Pix no Crédito - Maria de Lourdes", "Pix Maria", -20122, id_externo="o1"),
+            TransacaoBruta(date(2026, 11, 7), "Google One", "Google One", -3599, id_externo="o2"),
+        ],
+    )
+    aplicar_importacao(session, propor_importacao(session, ofx, cartao, date(2026, 11, 10)), hoje=date(2026, 11, 10))
+    fatura_11 = fatura_existente(session, cartao, "2026-11")
+    pagar_fatura(session, fatura_11, 23721, date(2026, 11, 15), conta_origem=corrente, efetivado=True)
+    session.flush()
+    assert fatura_11.status == "paga"
+
+    of_res = ResultadoLeitura(
+        origem="openfinance", banco=None, tipo_conta="cartao", identificador_conta="pluggy:nu",
+        transacoes=[
+            TransacaoBruta(date(2026, 10, 22), "Maria de Lourdes", "Maria de Lourdes", -20122,
+                           id_externo="p-m", competencia_fatura="2026-11"),
+            TransacaoBruta(date(2026, 11, 4), "Google One", "Google One", -3599,
+                           id_externo="p-g", competencia_fatura="2026-11"),
+            TransacaoBruta(date(2026, 11, 5), "Ajuste extra em fatura paga", "Ajuste", -4146,
+                           id_externo="p-extra", competencia_fatura="2026-11"),
+        ],
+    )
+    prop = propor_importacao(session, of_res, cartao, date(2026, 11, 27))
+    assert [ln.status for ln in prop.linhas] == ["duplicada", "duplicada", "nova"]
+    assert prop.linhas[2].marcada is False and "fatura já paga" in prop.linhas[2].rotulo
+    aplicar_importacao(session, prop, hoje=date(2026, 11, 27))
+    session.flush()
+    assert fatura_11.status == "paga"  # intacta!
+
+
 def test_duas_compras_iguais_dias_consecutivos_na_mesma_fonte_nao_duplicam(session, contas):
     _, cartao = contas
     dia1 = ResultadoLeitura(
