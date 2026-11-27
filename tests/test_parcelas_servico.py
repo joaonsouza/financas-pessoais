@@ -220,3 +220,38 @@ def test_parcelas_do_mes_soma_lancadas_e_pendentes_fora_da_janela(session, carta
     _parcela(session, cartao, "2026-02", -3000, grupo="c", num=1, total=1, status="efetivado")
     assert parcelas_do_mes(session, HOJE_TESTE, "2026-10") == (15000, 200000)
     assert parcelas_do_mes(session, HOJE_TESTE, "2026-02") == (3000, 200000)
+
+
+def test_quebra_ultimas_parcelas_e_continuam(session, cartao):
+    _cenario(session, cartao)  # Tv 2/4 out, 3/4 nov, 4/4 dez (10000); Sofá 1/2 nov, 2/2 dez (5000)
+    # em novembro, entra uma última parcela pesada (3/3) e uma efetivada (2/2) em outubro
+    _parcela(session, cartao, "2026-11", -500000, grupo="g3", num=3, total=3, desc="Viagem")
+    _parcela(session, cartao, "2026-10", -4000, grupo="g4", num=2, total=2, desc="Tênis", status="efetivado")
+    # parcela 1/1 conta só como última (não duplica em primeiras)
+    _parcela(session, cartao, "2026-10", -2000, grupo="g6", num=1, total=1, desc="Única", status="efetivado")
+    # parcela sem numeração completa fica em "em_andamento"
+    _parcela(session, cartao, "2026-11", -3000, grupo="g5", num=None, total=None, desc="Sem numero")
+    v = visao_parcelas(session, HOJE_TESTE)
+    por_comp = {m.competencia: (m.total, m.em_andamento, m.primeiras, m.ultimas, m.continuam) for m in v.meses}
+    assert por_comp["2026-10"] == (16000, 10000, 0, 6000, 10000)
+    assert por_comp["2026-11"] == (518000, 13000, 5000, 500000, 18000)
+    assert por_comp["2026-12"] == (15000, 0, 0, 15000, 0)
+    # itens da janela batem com as fatias do gráfico
+    nov_itens = {(it.descricao, it.tipo, it.valor) for it in v.itens if it.competencia == "2026-11"}
+    assert nov_itens == {
+        ("Tv", "em_andamento", 10000),
+        ("Sem numero", "em_andamento", 3000),
+        ("Sofá", "primeira", 5000),
+        ("Viagem", "ultima", 500000),
+    }
+
+
+def test_parcela_pendente_em_fatura_paga_nao_entra_em_sobras_nem_a_pagar(session, cartao):
+    velha = _parcela(session, cartao, "2026-08", -7000, grupo="v", num=2, total=3, desc="Fatura Paga")
+    fatura = obter_ou_criar_fatura(session, cartao, "2026-08")
+    fatura.status = "paga"
+    session.flush()
+    v = visao_parcelas(session, HOJE_TESTE)
+    assert v.sobras == [] and v.total_a_pagar == 0
+    assert {m.competencia: m.total for m in v.meses}["2026-08"] == 7000
+    assert [it.status for it in v.itens if it.descricao == velha.descricao] == ["efetivado"]

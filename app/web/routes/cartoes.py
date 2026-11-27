@@ -37,6 +37,7 @@ from app.services.faturas import (
     total_pago,
 )
 from app.services.parcelas import definir_teto_parcelas, visao_parcelas
+from app.services.resumo_mes import receita_projetada
 from app.services.ordem import proxima_ordem
 from app.services.paineis import ordem_painel, salvar_ordem_painel
 from app.services.sala_vip import desfazer_voucher, situacao_vip, usar_voucher
@@ -108,7 +109,12 @@ def _tela_parcelas(request: Request, s: Session, hoje: date, cartao_id: int | No
     visao = visao_parcelas(s, hoje, cartao_id)
     grafico = {
         "rotulos": [_rotulo_mes(m.competencia) for m in visao.meses],
+        "competencias": [m.competencia for m in visao.meses],
         "valores": [m.total / 100 for m in visao.meses],
+        "em_andamento": [m.em_andamento / 100 for m in visao.meses],
+        "primeiras": [m.primeiras / 100 for m in visao.meses],
+        "ultimas": [m.ultimas / 100 for m in visao.meses],
+        "receitas": [receita_projetada(s, m.competencia) / 100 for m in visao.meses],
         "acima": [m.acima for m in visao.meses],
         "passado": [m.passado for m in visao.meses],
         "teto": visao.teto / 100,
@@ -116,8 +122,15 @@ def _tela_parcelas(request: Request, s: Session, hoje: date, cartao_id: int | No
     compras = [{"descricao": c.descricao, "cartao": c.cartao, "atual": c.proxima_num, "total": c.total_parcelas,
                 "parcela": c.valor_parcela / 100, "restantes": c.restantes, "falta": c.falta / 100,
                 "fim": c.ultimo_mes, "fim_rotulo": _rotulo_mes(c.ultimo_mes)} for c in visao.compras]
+    itens = [{"competencia": it.competencia, "mes_rotulo": _rotulo_mes(it.competencia),
+              "descricao": it.descricao, "cartao": it.cartao, "atual": it.parcela_num, "total": it.parcela_total,
+              "valor": it.valor / 100, "status": it.status, "tipo": it.tipo} for it in visao.itens]
+    meses_opcoes = [{"valor": m.competencia, "rotulo": _rotulo_mes(m.competencia)} for m in visao.meses]
+    mes_hoje = competencia_de(hoje)
+    mes_inicial = mes_hoje if any(m.competencia == mes_hoje for m in visao.meses) else ""
     return render(request, "cartoes/parcelas.html", {
         "visao": visao, "cartoes": cartoes, "cartao_id": cartao_id, "grafico": grafico, "compras": compras,
+        "itens": itens, "meses_opcoes": meses_opcoes, "mes_inicial": mes_inicial,
         "erro": erro, "hoje": hoje,
     }, status_code=status_code)
 

@@ -39,6 +39,10 @@ def _soma_tipo(s: Session, competencia: str, tipo: str, status: tuple[str, ...])
     return int(s.scalar(consulta))
 
 
+def receita_projetada(s: Session, competencia: str) -> int:
+    return _soma_tipo(s, competencia, "receita", PROJETADO)
+
+
 def totais_mes(s: Session, competencia: str) -> TotaisMes:
     return TotaisMes(
         receitas_efetivado=_soma_tipo(s, competencia, "receita", EFETIVADO),

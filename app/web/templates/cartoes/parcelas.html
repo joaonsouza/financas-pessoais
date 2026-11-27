@@ -41,47 +41,148 @@
 {% if visao.meses %}
   <section class="{{ cartao_css }} p-5 mb-6" aria-labelledby="titulo-curva">
     <h2 id="titulo-curva" class="font-semibold mb-3">Parcelas por fatura</h2>
-    <p class="text-sm text-ink-muted mb-3">Cada barra é a fatura do mês: parcelas já lançadas e pendentes. Meses passados em cinza.</p>
-    <div class="h-72"><canvas id="grafico-parcelas" role="img" aria-label="Parcelas por fatura contra o teto"></canvas></div>
-    <ul class="sr-only">{% for m in visao.meses %}<li>Fatura de {{ m.competencia|nome_mes }}: {{ m.total|reais }}{{ ", acima do teto" if m.acima }}</li>{% endfor %}</ul>
+    <p class="text-sm text-ink-muted mb-3">Parcelas da fatura: cinza em andamento (neutro), vermelho novas 1ª parcela e azul últimas que encerram no mês. Clique em <strong>Receita</strong> (verde) na legenda para comparar com a renda, ou em qualquer barra para filtrar a lista abaixo.</p>
+    <div style="height: 24rem"><canvas id="grafico-parcelas" role="img" aria-label="Parcelas por fatura contra o teto e a receita"></canvas></div>
+    <ul class="sr-only">{% for m in visao.meses %}<li>Fatura de {{ m.competencia|nome_mes }}: {{ m.total|reais }}{% if m.primeiras %}, {{ m.primeiras|reais }} em novas (1ª parcela){% endif %}{% if m.ultimas %}, {{ m.ultimas|reais }} em últimas parcelas{% endif %}{{ ", acima do teto" if m.acima }}</li>{% endfor %}</ul>
   </section>
 
-  <section class="{{ cartao_css }} overflow-hidden mb-6" aria-labelledby="titulo-compras"
-           x-data="{ busca: '', ordem: 'falta', compras: {{ compras|tojson|forceescape }},
+  <section id="lista-parcelas" class="{{ cartao_css }} overflow-hidden mb-6" aria-labelledby="titulo-lista"
+           @filtrar-parcelas.window="aba = 'mes'; mes = $event.detail.mes; tipo = $event.detail.tipo"
+           x-data="{ aba: 'mes', mes: '{{ mes_inicial }}', tipo: '', busca: '', ordemMes: 'valor', ordem: 'falta',
+                     itens: {{ itens|tojson|forceescape }},
+                     compras: {{ compras|tojson|forceescape }},
+                     tiposMeta: {
+                       em_andamento: { rotulo: 'Em andamento', cor: '#64748B' },
+                       primeira: { rotulo: 'Nova (1ª)', cor: 'var(--c-expense)' },
+                       ultima: { rotulo: 'Última', cor: 'var(--c-primary)' },
+                     },
                      brl(v) { return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) },
+                     get baseMes() {
+                       const b = this.busca.trim().toLowerCase(), m = this.mes;
+                       return this.itens.filter(it => (!m || it.competencia === m) && it.descricao.toLowerCase().includes(b));
+                     },
+                     get listaMes() {
+                       const t = this.tipo, o = this.ordemMes;
+                       return this.baseMes.filter(it => !t || it.tipo === t)
+                         .sort((x, y) => o === 'descricao' ? x.descricao.localeCompare(y.descricao)
+                                       : o === 'mes' ? (x.competencia.localeCompare(y.competencia) || y.valor - x.valor)
+                                       : (y.valor - x.valor || x.descricao.localeCompare(y.descricao)));
+                     },
+                     get totalMes() { return this.listaMes.reduce((s, it) => s + it.valor, 0); },
+                     qtdTipo(t) { return t ? this.baseMes.filter(it => it.tipo === t).length : this.baseMes.length; },
                      get lista() {
                        const b = this.busca.trim().toLowerCase(), o = this.ordem;
                        return this.compras.filter(c => c.descricao.toLowerCase().includes(b))
                          .sort((x, y) => o === 'fim' ? x.fim.localeCompare(y.fim) : y[o] - x[o]);
                      } }">
-    <div class="p-5 pb-3 flex flex-wrap items-end justify-between gap-3">
-      <h2 id="titulo-compras" class="font-semibold">Compras parceladas</h2>
-      <div class="flex flex-wrap items-end gap-3">
-        <label class="flex flex-col gap-1 text-sm font-medium text-ink-muted">Buscar
-          <input type="search" x-model="busca" placeholder="Descrição" class="{{ campo }} w-48">
-        </label>
-        <label class="flex flex-col gap-1 text-sm font-medium text-ink-muted">Ordenar por
-          <select x-model="ordem" class="{{ campo }}">
-            <option value="falta">Quanto falta</option>
-            <option value="parcela">Valor da parcela</option>
-            <option value="fim">Mês final</option>
-          </select>
-        </label>
+    <div class="px-5 pt-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-1" role="tablist" aria-label="Visualização das parcelas">
+        <button type="button" role="tab" :aria-selected="aba === 'mes'" @click="aba = 'mes'"
+                :class="aba === 'mes' ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-ink'"
+                class="px-3 pb-3 -mb-px border-b-2 font-semibold text-sm transition-colors duration-150 cursor-pointer">Parcelas do mês</button>
+        <button type="button" role="tab" :aria-selected="aba === 'compras'" @click="aba = 'compras'"
+                :class="aba === 'compras' ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-ink'"
+                class="px-3 pb-3 -mb-px border-b-2 font-semibold text-sm transition-colors duration-150 cursor-pointer">Compras parceladas</button>
+      </div>
+      <div x-show="aba === 'mes'" class="pb-3 text-sm tabular-nums text-ink-muted">
+        <span class="font-semibold text-ink" x-text="listaMes.length"></span>
+        <span x-text="listaMes.length === 1 ? ' parcela · ' : ' parcelas · '"></span>
+        <span class="font-semibold text-ink" x-text="brl(totalMes)"></span>
       </div>
     </div>
-    <ul class="divide-y divide-line">
-      <template x-for="(c, i) in lista" :key="i + '-' + c.descricao">
-        <li class="px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <div class="flex-1 min-w-48">
-            <div class="font-medium truncate" x-text="c.descricao"></div>
-            <div class="text-sm text-ink-muted"><span x-text="c.cartao"></span> · parcela <span x-text="c.atual ?? '?'"></span>/<span x-text="c.total ?? '?'"></span> · termina em <span x-text="c.fim_rotulo"></span></div>
-          </div>
-          <div class="text-sm text-ink-muted tabular-nums"><span x-text="c.restantes"></span> × <span x-text="brl(c.parcela)"></span></div>
-          <div class="font-semibold tabular-nums w-28 text-right" x-text="brl(c.falta)"></div>
-        </li>
-      </template>
-      <li x-show="lista.length === 0" class="px-5 py-4 text-ink-muted">Nenhuma compra encontrada.</li>
-    </ul>
+
+    {# Aba 1: Parcelas do mês (filtrável por mês, tipo e descrição) #}
+    <div x-show="aba === 'mes'">
+      <div class="p-5 pb-3 flex flex-wrap items-end justify-between gap-3">
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="flex flex-col gap-1 text-sm font-medium text-ink-muted">Mês
+            <select x-model="mes" class="{{ campo }} min-w-36">
+              <option value="">Todos os meses</option>
+              {% for m in meses_opcoes %}<option value="{{ m.valor }}">{{ m.rotulo }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-sm font-medium text-ink-muted">Buscar
+            <input type="search" x-model="busca" placeholder="Descrição" class="{{ campo }} w-48">
+          </label>
+          <label class="flex flex-col gap-1 text-sm font-medium text-ink-muted">Ordenar por
+            <select x-model="ordemMes" class="{{ campo }}">
+              <option value="valor">Maior valor</option>
+              <option value="descricao">Descrição</option>
+              <option value="mes">Mês</option>
+            </select>
+          </label>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por tipo de parcela">
+          <button type="button" @click="tipo = ''"
+                  :class="tipo === '' ? 'bg-primary text-white border-primary' : 'bg-card border-line text-ink-muted hover:text-ink'"
+                  class="h-9 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer">
+            <span>Todas</span><span class="tabular-nums opacity-80" x-text="qtdTipo('')"></span>
+          </button>
+          <template x-for="[chave, meta] in Object.entries(tiposMeta)" :key="chave">
+            <button type="button" @click="tipo = tipo === chave ? '' : chave"
+                    :class="tipo === chave ? 'bg-primary text-white border-primary' : 'bg-card border-line text-ink-muted hover:text-ink'"
+                    class="h-9 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer">
+              <span class="size-2 rounded-full shrink-0" :style="{ background: tipo === chave ? '#fff' : meta.cor }"></span>
+              <span x-text="meta.rotulo"></span>
+              <span class="tabular-nums opacity-80" x-text="qtdTipo(chave)"></span>
+            </button>
+          </template>
+        </div>
+      </div>
+      <ul class="divide-y divide-line">
+        <template x-for="(it, i) in listaMes" :key="i + '-' + it.competencia + '-' + it.descricao">
+          <li class="px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div class="flex-1 min-w-48">
+              <div class="font-medium truncate" x-text="it.descricao"></div>
+              <div class="text-sm text-ink-muted">
+                <span x-text="it.cartao"></span>
+                <template x-if="!mes"><span> · <span x-text="it.mes_rotulo"></span></span></template>
+                · parcela <span x-text="it.atual ?? '?'"></span>/<span x-text="it.total ?? '?'"></span>
+                · <span x-text="it.status === 'efetivado' ? 'lançada' : 'pendente'"></span>
+              </div>
+            </div>
+            <span class="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-0.5 text-xs font-medium text-ink-muted">
+              <span class="size-2 rounded-full shrink-0" :style="{ background: tiposMeta[it.tipo].cor }"></span>
+              <span x-text="tiposMeta[it.tipo].rotulo"></span>
+            </span>
+            <div class="font-semibold tabular-nums w-28 text-right" x-text="brl(it.valor)"></div>
+          </li>
+        </template>
+        <li x-show="listaMes.length === 0" class="px-5 py-4 text-ink-muted">Nenhuma parcela encontrada para este filtro.</li>
+      </ul>
+    </div>
+
+    {# Aba 2: Compras parceladas (visão agrupada por compra) #}
+    <div x-show="aba === 'compras'" x-cloak>
+      <div class="p-5 pb-3 flex flex-wrap items-end justify-between gap-3">
+        <h2 id="titulo-lista" class="font-semibold">Compras parceladas</h2>
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="flex flex-col gap-1 text-sm font-medium text-ink-muted">Buscar
+            <input type="search" x-model="busca" placeholder="Descrição" class="{{ campo }} w-48">
+          </label>
+          <label class="flex flex-col gap-1 text-sm font-medium text-ink-muted">Ordenar por
+            <select x-model="ordem" class="{{ campo }}">
+              <option value="falta">Quanto falta</option>
+              <option value="parcela">Valor da parcela</option>
+              <option value="fim">Mês final</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <ul class="divide-y divide-line">
+        <template x-for="(c, i) in lista" :key="i + '-' + c.descricao">
+          <li class="px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div class="flex-1 min-w-48">
+              <div class="font-medium truncate" x-text="c.descricao"></div>
+              <div class="text-sm text-ink-muted"><span x-text="c.cartao"></span> · parcela <span x-text="c.atual ?? '?'"></span>/<span x-text="c.total ?? '?'"></span> · termina em <span x-text="c.fim_rotulo"></span></div>
+            </div>
+            <div class="text-sm text-ink-muted tabular-nums"><span x-text="c.restantes"></span> × <span x-text="brl(c.parcela)"></span></div>
+            <div class="font-semibold tabular-nums w-28 text-right" x-text="brl(c.falta)"></div>
+          </li>
+        </template>
+        <li x-show="lista.length === 0" class="px-5 py-4 text-ink-muted">Nenhuma compra encontrada.</li>
+      </ul>
+    </div>
   </section>
 {% endif %}
 
@@ -103,20 +204,93 @@
   const g = {{ grafico|tojson }};
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const brlG = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-  const datasets = [{
-    type: "bar", label: "Parcelas", data: g.valores,
-    backgroundColor: g.acima.map((a, i) => a ? css("--c-expense") : (g.passado[i] ? css("--c-ink-muted") : css("--c-primary"))), borderRadius: 6,
-  }];
+  const NEUTRO = "#64748B";
+  const NEGATIVO = css("--c-expense");
+  const POSITIVO = css("--c-primary");
+  const RECEITA = css("--c-income");
+  const rTopo = { topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0 };
+  const datasets = [
+    {
+      type: "bar", label: "Em andamento", data: g.em_andamento, stack: "parcelas", order: 2,
+      categoryPercentage: 0.88, barPercentage: 0.72,
+      backgroundColor: g.passado.map((p) => NEUTRO + (p ? "66" : "")),
+      borderRadius: g.em_andamento.map((_, i) => (g.primeiras[i] > 0 || g.ultimas[i] > 0) ? 0 : rTopo),
+    },
+    {
+      type: "bar", label: "Novas (1ª parcela)", data: g.primeiras, stack: "parcelas", order: 2,
+      categoryPercentage: 0.88, barPercentage: 0.72,
+      backgroundColor: g.passado.map((p) => NEGATIVO + (p ? "66" : "")),
+      borderRadius: g.primeiras.map((_, i) => g.ultimas[i] > 0 ? 0 : rTopo),
+    },
+    {
+      type: "bar", label: "Últimas parcelas", data: g.ultimas, stack: "parcelas", order: 2,
+      categoryPercentage: 0.88, barPercentage: 0.72,
+      backgroundColor: g.passado.map((p) => POSITIVO + (p ? "66" : "")),
+      borderRadius: rTopo,
+    },
+    {
+      type: "bar", label: "Receita", data: g.receitas, stack: "receita", grouped: false, order: 3, hidden: true,
+      categoryPercentage: 0.88, barPercentage: 1.0,
+      backgroundColor: g.passado.map((p) => RECEITA + (p ? "1A" : "26")),
+      borderColor: g.passado.map((p) => RECEITA + (p ? "55" : "99")),
+      borderWidth: 1.5,
+      borderRadius: rTopo,
+    },
+  ];
   if (g.teto > 0) {
-    datasets.push({ type: "line", label: "Teto", data: g.valores.map(() => g.teto), borderColor: css("--c-warning"),
-                    borderDash: [6, 4], pointRadius: 0, borderWidth: 2 });
+    datasets.push({ type: "line", label: "Teto", data: g.valores.map(() => g.teto), stack: "teto", order: 1,
+                    borderColor: css("--c-warning"), borderDash: [6, 4], pointRadius: 0, borderWidth: 2 });
   }
+  const corLegenda = {
+    "Em andamento": { fill: NEUTRO, stroke: NEUTRO },
+    "Novas (1ª parcela)": { fill: NEGATIVO, stroke: NEGATIVO },
+    "Últimas parcelas": { fill: POSITIVO, stroke: POSITIVO },
+    "Receita": { fill: RECEITA + "40", stroke: RECEITA },
+  };
+  const tipoPorSerie = { "Em andamento": "em_andamento", "Novas (1ª parcela)": "primeira", "Últimas parcelas": "ultima" };
   new Chart(document.getElementById("grafico-parcelas"), {
     data: { labels: g.rotulos, datasets },
     options: {
       maintainAspectRatio: false,
-      plugins: { legend: { display: g.teto > 0 }, tooltip: { callbacks: { label: (c) => c.dataset.label + ": " + brlG(c.parsed.y) } } },
-      scales: { y: { beginAtZero: true, ticks: { callback: (v) => brlG(v) } } },
+      interaction: { mode: "index", intersect: false },
+      onHover: (e, els) => { e.native.target.style.cursor = els.length ? "pointer" : "default"; },
+      onClick: (e, _els, chart) => {
+        const hit = chart.getElementsAtEventForMode(e, "nearest", { intersect: true }, true)[0]
+                 || chart.getElementsAtEventForMode(e, "index", { intersect: false }, true)[0];
+        if (!hit) return;
+        const rotulo = chart.data.datasets[hit.datasetIndex]?.label;
+        const tipo = tipoPorSerie[rotulo] || "";
+        window.dispatchEvent(new CustomEvent("filtrar-parcelas", { detail: { mes: g.competencias[hit.index], tipo } }));
+      },
+      plugins: {
+        legend: {
+          display: true,
+          labels: {
+            generateLabels: (chart) => Chart.defaults.plugins.legend.labels.generateLabels(chart).map((item) => (
+              corLegenda[item.text] ? { ...item, fillStyle: corLegenda[item.text].fill, strokeStyle: corLegenda[item.text].stroke } : item
+            )),
+          },
+        },
+        tooltip: {
+          callbacks: {
+            label: (c) => c.dataset.label + ": " + brlG(c.parsed.y),
+            footer: (itens) => {
+              if (!itens.length) return "";
+              const i = itens[0].dataIndex;
+              const tot = g.valores[i], rec = g.receitas[i];
+              if (rec > 0) {
+                const pct = (tot * 100 / rec).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+                return `Total parcelas: ${brlG(tot)} (${pct}% da receita)`;
+              }
+              return "Total parcelas: " + brlG(tot);
+            },
+          },
+        },
+      },
+      scales: {
+        x: { stacked: true },
+        y: { stacked: true, beginAtZero: true, ticks: { callback: (v) => brlG(v) } },
+      },
     },
   });
 </script>

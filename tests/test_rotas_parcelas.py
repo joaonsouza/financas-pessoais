@@ -118,3 +118,41 @@ def test_lista_de_cartoes_tem_link_para_parcelas(client, db):
     nova_conta(db)
     db.commit()
     assert 'href="/cartoes/parcelas"' in client.get("/cartoes").text
+
+
+def test_grafico_envia_quebra_continuam_e_ultimas(client, db):
+    cartao = _cartao_com_parcelas(db)  # 2/4 em out e 3/4 em nov (-10000 cada)
+    f = obter_ou_criar_fatura(db, cartao, "2026-11")
+    nova = novo_lancamento(db, cartao, f.data_vencimento, -20000, status="pendente", descricao="Cadeira",
+                           fatura_id=f.id)
+    nova.grupo_parcela_id, nova.parcela_num, nova.parcela_total = "g3", 1, 5
+    ult = novo_lancamento(db, cartao, f.data_vencimento, -50000, status="pendente", descricao="Geladeira",
+                          fatura_id=f.id)
+    ult.grupo_parcela_id, ult.parcela_num, ult.parcela_total = "g2", 3, 3
+    db.commit()
+    r = client.get("/cartoes/parcelas")
+    assert r.status_code == 200
+    assert '"em_andamento": [0.0, 0.0, 100.0, 100.0]' in r.text
+    assert '"primeiras": [0.0, 0.0, 0.0, 200.0]' in r.text
+    assert '"ultimas": [0.0, 0.0, 0.0, 500.0]' in r.text
+    assert "200,00 em novas (1ª parcela)" in r.text
+    assert "500,00 em últimas parcelas" in r.text
+
+
+def test_grafico_envia_receitas_projetadas_por_mes(client, db):
+    from datetime import date
+    conta = nova_conta(db)
+    cartao = novo_cartao(db, "Cartão Teste", pagadora=conta)
+    f = obter_ou_criar_fatura(db, cartao, "2026-11")
+    l = novo_lancamento(db, cartao, f.data_vencimento, -10000, status="pendente", descricao="Tv", fatura_id=f.id)
+    l.grupo_parcela_id, l.parcela_num, l.parcela_total = "g1", 1, 3
+    novo_lancamento(db, conta, date(2026, 10, 5), 500000, status="efetivado", descricao="Salário Out")
+    novo_lancamento(db, conta, date(2026, 11, 5), 600000, status="pendente", descricao="Salário Nov")
+    db.commit()
+    r = client.get("/cartoes/parcelas")
+    assert r.status_code == 200
+    assert '"receitas": [0.0, 0.0, 5000.0, 6000.0]' in r.text
+    assert '"competencias": ["2026-08", "2026-09", "2026-10", "2026-11"]' in r.text
+    assert 'label: "Receita", data: g.receitas, stack: "receita", grouped: false, order: 3, hidden: true' in r.text
+    assert "&#34;tipo&#34;: &#34;primeira&#34;" in r.text
+    assert "Parcelas do mês" in r.text

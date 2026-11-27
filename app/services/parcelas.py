@@ -21,6 +21,16 @@ class MesParcelas:
     qtd: int
     acima: bool
     passado: bool = False
+    ultimas: int = 0
+    primeiras: int = 0
+
+    @property
+    def continuam(self) -> int:
+        return self.total - self.ultimas
+
+    @property
+    def em_andamento(self) -> int:
+        return self.total - self.ultimas - self.primeiras
 
 
 @dataclass
@@ -47,6 +57,19 @@ class Sobra:
 
 
 @dataclass
+class ItemParcela:
+    competencia: str
+    descricao: str
+    cartao_id: int
+    cartao: str
+    parcela_num: int | None
+    parcela_total: int | None
+    valor: int
+    status: str
+    tipo: str  # "em_andamento" | "primeira" | "ultima"
+
+
+@dataclass
 class VisaoParcelas:
     teto: int
     total_a_pagar: int = 0
@@ -56,6 +79,7 @@ class VisaoParcelas:
     meses_acima: int = 0
     compras: list[CompraParcelada] = field(default_factory=list)
     sobras: list[Sobra] = field(default_factory=list)
+    itens: list[ItemParcela] = field(default_factory=list)
 
 
 def teto_parcelas(s: Session) -> int:
@@ -69,9 +93,9 @@ def definir_teto_parcelas(s: Session, centavos: int) -> None:
 
 
 def _lancadas(s: Session, cartao_id: int | None):
-    """Toda parcela de cartão ativo (pendente e efetivada): (lançamento, competência da fatura, vencimento, cartão)."""
+    """Toda parcela de cartão ativo (pendente e efetivada): (lançamento, competência, vencimento, cartão, status_fatura)."""
     consulta = (
-        select(Lancamento, Fatura.competencia, Fatura.data_vencimento, Conta.nome)
+        select(Lancamento, Fatura.competencia, Fatura.data_vencimento, Conta.nome, Fatura.status)
         .join(Conta, Conta.id == Lancamento.conta_id)
         .outerjoin(Fatura, Fatura.id == Lancamento.fatura_id)
         .where(Conta.tipo == "cartao", Conta.ativa, Lancamento.grupo_parcela_id.is_not(None),
@@ -81,7 +105,30 @@ def _lancadas(s: Session, cartao_id: int | None):
     if cartao_id is not None:
         consulta = consulta.where(Lancamento.conta_id == cartao_id)
     # competência da fatura (mês em que ela fecha); sem fatura, o mês da data do lançamento
-    return [(lanc, comp or competencia_de(lanc.data), venc, cartao) for lanc, comp, venc, cartao in s.execute(consulta)]
+    return [
+        (lanc, comp or competencia_de(lanc.data), venc, cartao, fat_status)
+        for lanc, comp, venc, cartao, fat_status in s.execute(consulta)
+    ]
+
+
+def _eh_ultima(lanc: Lancamento) -> bool:
+    return (
+        lanc.parcela_num is not None
+        and lanc.parcela_total is not None
+        and lanc.parcela_num >= lanc.parcela_total
+    )
+
+
+def _eh_primeira(lanc: Lancamento) -> bool:
+    return not _eh_ultima(lanc) and lanc.parcela_num == 1
+
+
+def _tipo_parcela(lanc: Lancamento) -> str:
+    if _eh_ultima(lanc):
+        return "ultima"
+    if _eh_primeira(lanc):
+        return "primeira"
+    return "em_andamento"
 
 
 def visao_parcelas(s: Session, hoje: date, cartao_id: int | None = None, mes_ref: str | None = None) -> VisaoParcelas:
@@ -95,8 +142,8 @@ def visao_parcelas(s: Session, hoje: date, cartao_id: int | None = None, mes_ref
     todas = _lancadas(s, cartao_id)
     futuras: list[tuple[Lancamento, str, str]] = []
     sobras: list[Sobra] = []
-    for lanc, comp, vencimento, cartao in todas:
-        if lanc.status != "pendente":
+    for lanc, comp, vencimento, cartao, fat_status in todas:
+        if lanc.status != "pendente" or fat_status == "paga":
             continue
         referencia = vencimento or lanc.data  # vencimento da fatura; sem fatura, a data do lançamento
         if referencia < hoje:
@@ -109,20 +156,43 @@ def visao_parcelas(s: Session, hoje: date, cartao_id: int | None = None, mes_ref
 
     atual = competencia_de(hoje)
     por_mes: dict[str, list[int]] = {}
-    for lanc, comp, _, _ in todas:
-        por_mes.setdefault(comp, []).append(-lanc.valor)
+    ultimas_por_mes: dict[str, int] = {}
+    primeiras_por_mes: dict[str, int] = {}
+    for lanc, comp, _, _, _ in todas:
+        valor = -lanc.valor
+        tipo = _tipo_parcela(lanc)
+        por_mes.setdefault(comp, []).append(valor)
+        if tipo == "ultima":
+            ultimas_por_mes[comp] = ultimas_por_mes.get(comp, 0) + valor
+        elif tipo == "primeira":
+            primeiras_por_mes[comp] = primeiras_por_mes.get(comp, 0) + valor
     por_compra: dict[str, list[tuple[Lancamento, str, str]]] = {}
     for item in futuras:
         por_compra.setdefault(item[0].grupo_parcela_id, []).append(item)
 
     ref = mes_ref or atual
-    mes = somar_meses(min(atual, ref), -2)
+    inicio = somar_meses(min(atual, ref), -2)
     fim = max([atual, ref] + [i[1] for i in futuras])
+    mes = inicio
     while mes <= fim:
         valores = por_mes.get(mes, [])
         total = sum(valores)
-        visao.meses.append(MesParcelas(mes, total, len(valores), teto > 0 and total > teto, mes < atual))
+        ultimas = ultimas_por_mes.get(mes, 0)
+        primeiras = primeiras_por_mes.get(mes, 0)
+        visao.meses.append(
+            MesParcelas(mes, total, len(valores), teto > 0 and total > teto, mes < atual, ultimas, primeiras)
+        )
         mes = somar_meses(mes, 1)
+
+    for lanc, comp, _, cartao, fat_status in todas:
+        if inicio <= comp <= fim:
+            visao.itens.append(ItemParcela(
+                competencia=comp, descricao=lanc.descricao, cartao_id=lanc.conta_id, cartao=cartao,
+                parcela_num=lanc.parcela_num, parcela_total=lanc.parcela_total,
+                valor=-lanc.valor, status="efetivado" if fat_status == "paga" else lanc.status,
+                tipo=_tipo_parcela(lanc),
+            ))
+    visao.itens.sort(key=lambda it: (it.competencia, -it.valor, it.descricao))
 
     visao.total_a_pagar = sum(-i[0].valor for i in futuras)
     visao.qtd_compras = len(por_compra)
@@ -142,7 +212,7 @@ def visao_parcelas(s: Session, hoje: date, cartao_id: int | None = None, mes_ref
 
 def parcelas_do_mes(s: Session, hoje: date, competencia: str) -> tuple[int, int]:
     """(total de parcelas da fatura da competência, pendentes e já lançadas; teto): o resumo do Planejamento."""
-    total = sum(-lanc.valor for lanc, comp, _, _ in _lancadas(s, None) if comp == competencia)
+    total = sum(-lanc.valor for lanc, comp, _, _, _ in _lancadas(s, None) if comp == competencia)
     return total, teto_parcelas(s)
 
 

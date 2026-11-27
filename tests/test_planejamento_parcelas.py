@@ -97,3 +97,19 @@ def test_pedaco_das_parcelas_na_barra_e_amarelo(client, db):
     _teto_e_parcela(db)
     html = client.get("/planejamento?mes=2026-11").text
     assert 'class="h-full bg-warning" style="width: 42%" title="Parcelas' in html
+
+
+def test_grafico_planejamento_envia_quebra_ultimas_parcelas(client, db):
+    cartao = novo_cartao(db, "Cartão Teste", pagadora=nova_conta(db))
+    f = obter_ou_criar_fatura(db, cartao, "2026-11")
+    l0 = novo_lancamento(db, cartao, f.data_vencimento, -8000, status="pendente", descricao="Mesa", fatura_id=f.id)
+    l0.grupo_parcela_id, l0.parcela_num, l0.parcela_total = "g0", 2, 4
+    l1 = novo_lancamento(db, cartao, f.data_vencimento, -10000, status="pendente", descricao="Tv", fatura_id=f.id)
+    l1.grupo_parcela_id, l1.parcela_num, l1.parcela_total = "g1", 1, 3
+    l2 = novo_lancamento(db, cartao, f.data_vencimento, -50000, status="pendente", descricao="Sofá", fatura_id=f.id)
+    l2.grupo_parcela_id, l2.parcela_num, l2.parcela_total = "g2", 4, 4
+    db.commit()
+    html = client.get("/planejamento?mes=2026-11").text
+    assert '"em_andamento": [0.0, 0.0, 0.0, 80.0]' in html
+    assert '"primeiras": [0.0, 0.0, 0.0, 100.0]' in html
+    assert '"ultimas": [0.0, 0.0, 0.0, 500.0]' in html

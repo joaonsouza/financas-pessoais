@@ -101,6 +101,9 @@ def _grafico_parcelas(s: Session, hoje: date, mes: str) -> dict | None:
     return {
         "rotulos": [_rotulo_mes(m.competencia) for m in visao.meses],
         "valores": [m.total / 100 for m in visao.meses],
+        "em_andamento": [m.em_andamento / 100 for m in visao.meses],
+        "primeiras": [m.primeiras / 100 for m in visao.meses],
+        "ultimas": [m.ultimas / 100 for m in visao.meses],
         "acima": [m.acima for m in visao.meses],
         "passado": [m.passado for m in visao.meses],
         "selecionado": [m.competencia == mes for m in visao.meses],
