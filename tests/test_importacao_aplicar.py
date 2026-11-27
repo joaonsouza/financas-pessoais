@@ -88,6 +88,27 @@ def test_conciliacao_efetiva_o_pendente_e_desfazer_restaura(session):
     assert pend.status == "pendente" and pend.data == date(2026, 10, 10)
 
 
+def test_conciliacao_de_manual_efetivado_carimba_hash_e_desfazer_restaura(session):
+    corrente = nova_conta(session)
+    cartao = novo_cartao(session, "Cartão C6", pagadora=corrente)
+    cat = nova_categoria(session, "Restaurante")
+    fat = obter_ou_criar_fatura(session, cartao, "2026-11")
+    manual = novo_lancamento(session, cartao, date(2026, 10, 26), -7850, descricao="SPOLETO",
+                             categoria=cat, fatura_id=fat.id)
+    antes = _estado(session)
+    res = _res([_t(26, "SPOLETO", -7850)], tipo_conta="cartao", competencia_fatura="2026-11")
+    _, imp = _importar(session, res, cartao)
+    assert (imp.qtd_novas, imp.qtd_conciliadas) == (0, 1)
+    assert session.scalar(select(func.count(Lancamento.id))) == 1
+    session.refresh(manual)
+    assert manual.hash_dedup and manual.importacao_id == imp.id and manual.categoria_id == cat.id
+    # reimportar o mesmo arquivo agora detecta como duplicada pelo hash
+    p2 = propor_importacao(session, res, cartao, HOJE_TESTE)
+    assert [ln.status for ln in p2.linhas] == ["duplicada"]
+    desfazer_importacao(session, imp)
+    assert _estado(session) == antes
+
+
 def test_desfazer_duas_vezes_e_erro(session):
     conta = nova_conta(session)
     _, imp = _importar(session, _res([_t(3, "A", -100)]), conta)

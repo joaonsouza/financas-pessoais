@@ -33,6 +33,7 @@ from app.services.faturas import (
 )
 
 DIAS_CONCILIAR = 5
+DIAS_CONCILIAR_MANUAL = 2
 DIAS_TRANSFERENCIA = 2
 TOLERANCIA_FATURA = 100  # R$ 1,00 em centavos
 PREFIXO_PARCELA = 6
@@ -438,6 +439,60 @@ def _conciliar(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
         ln.categoria_id = p.categoria_id
 
 
+def _descricoes_parecem(a: str, b: str) -> bool:
+    ca = normalizar_descricao(a).replace(" ", "")
+    cb = normalizar_descricao(b).replace(" ", "")
+    if not ca or not cb:
+        return False
+    if ca == cb or _prefixo_comum(ca, cb) >= PREFIXO_PARCELA:
+        return True
+    return (len(ca) >= 4 and ca in cb) or (len(cb) >= 4 and cb in ca)
+
+
+def _conciliar_manuais(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
+    """Lançamento manual já efetivado (sem hash/id_externo) na mesma conta, valor exato, data próxima e
+    descrição parecida é conciliado com o arquivo em vez de duplicar; carimba o hash para próximas importações."""
+    manuais = list(s.scalars(select(Lancamento).where(
+        Lancamento.conta_id == conta.id, Lancamento.status == "efetivado",
+        Lancamento.origem == "manual", Lancamento.hash_dedup.is_(None), Lancamento.id_externo.is_(None),
+        Lancamento.tipo.in_(("receita", "despesa")), Lancamento.ignorar.is_(False))))
+    if not manuais:
+        return
+    pares: list[tuple[tuple, int, int]] = []
+    for ln in linhas:
+        if ln.status != "nova":
+            continue
+        t = ln.transacao
+        compacta = ln.descricao_norm.replace(" ", "")
+        for m in manuais:
+            if m.valor != t.valor:
+                continue
+            dias = abs((m.data - t.data).days)
+            if dias > DIAS_CONCILIAR_MANUAL:
+                continue
+            if t.parcela_num and m.parcela_num and m.parcela_num != t.parcela_num:
+                continue
+            if t.parcela_total and m.parcela_total and m.parcela_total != t.parcela_total:
+                continue
+            if not _descricoes_parecem(m.descricao, t.descricao):
+                continue
+            exata = 0 if normalizar_descricao(m.descricao).replace(" ", "") == compacta else 1
+            pares.append(((dias, exata, m.id), ln.indice, m.id))
+    pares.sort()
+    linhas_usadas: set[int] = set()
+    manuais_usados: set[int] = set()
+    por_id = {m.id: m for m in manuais}
+    for _, idx, mid in pares:
+        if idx in linhas_usadas or mid in manuais_usados:
+            continue
+        linhas_usadas.add(idx)
+        manuais_usados.add(mid)
+        ln, m = linhas[idx], por_id[mid]
+        ln.status, ln.conciliar_com_id = "conciliar", m.id
+        ln.rotulo = f"Conciliar com {m.descricao} · {m.data:%d/%m} (lançado à mão)"
+        ln.categoria_id = m.categoria_id
+
+
 def _transferencias(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
     if conta.tipo == "cartao":
         return
@@ -533,6 +588,7 @@ def propor_importacao(s: Session, resultado: ResultadoLeitura, conta: Conta, hoj
     _data_alterada(s, conta, linhas)
     _pagamentos(s, conta, linhas, competencia)
     _conciliar(s, conta, linhas)
+    _conciliar_manuais(s, conta, linhas)
     _transferencias(s, conta, linhas)
     _parcelas_futuras(s, conta, linhas)
     _estornos(s, conta, linhas)

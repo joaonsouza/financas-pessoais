@@ -329,12 +329,12 @@ def test_mesma_compra_importada_de_outro_arquivo_e_duplicada(session):
     _stamp(session, cartao, _t(2, "BURGERKING", -4090))
     _stamp(session, cartao, _t(20, "PANIFICADORASAYONARA", -1550, mes=9))
     _stamp(session, cartao, _t(3, "MERCADO CENTRAL", -2000))          # parecido, mas de outro valor: nova
-    novo_lancamento(session, cartao, date(2026, 10, 4), -999, descricao="Padaria Manual")  # manual: não conta
+    novo_lancamento(session, cartao, date(2026, 10, 4), -999, descricao="Padaria Manual")  # manual: vai pra conciliação
     p = propor_importacao(session, _res([
         _t(2, "Burger King", -4090), _t(20, "Panificadora Sayonara Ltda", -1550, mes=9),
         _t(3, "Mercado Central", -2500), _t(4, "Padaria Manual", -999), _t(2, "Burger King", -4090),
     ], tipo_conta="cartao", competencia_fatura="2026-10"), cartao, HOJE_TESTE)
-    assert [ln.status for ln in p.linhas][:4] == ["duplicada", "duplicada", "nova", "nova"]
+    assert [ln.status for ln in p.linhas][:4] == ["duplicada", "duplicada", "nova", "conciliar"]
     assert p.linhas[4].status == "nova"   # segunda compra igual no mesmo dia: só uma já existia
 
 
@@ -406,3 +406,23 @@ def test_parcela_futura_com_centavo_de_arredondamento_conta_como_ja_existente(se
     session.flush()
     t = _t(4, "SHEIN FICTICIA", -4223, parcela_num=1, parcela_total=2)
     assert propor_importacao(session, _res([t]), conta, HOJE_TESTE).linhas[0].parcelas_futuras == []
+
+
+def test_manual_efetivado_concilia_em_vez_de_duplicar(session):
+    """Compra digitada à mão (efetivada, sem hash) deve conciliar ao importar a fatura, sem duplicar."""
+    conta = nova_conta(session)
+    cartao = novo_cartao(session, "Cartão C6", pagadora=conta)
+    cat = nova_categoria(session, "Restaurante")
+    m1 = novo_lancamento(session, cartao, date(2026, 10, 26), -7850, descricao="SPOLETO", categoria=cat)
+    m2 = novo_lancamento(session, cartao, date(2026, 10, 27), -1599, descricao="Divipan")
+    p = propor_importacao(session, _res([
+        _t(26, "SPOLETO", -7850),                         # exata: concilia com m1
+        _t(26, "SPOLETO", -7850),                         # 2ª compra no mesmo dia: entra nova
+        _t(28, "DIVIPAN PANIFICADORA", -1599),            # +1 dia e nome contido: concilia com m2
+        _t(26, "OUTRA LOJA", -7850),                      # mesmo valor/dia, loja diferente: nova
+        _t(30, "SPOLETO", -7850),                         # >2 dias de diferença: nova
+    ], tipo_conta="cartao", competencia_fatura="2026-11"), cartao, HOJE_TESTE)
+    assert [ln.status for ln in p.linhas] == ["conciliar", "nova", "conciliar", "nova", "nova"]
+    assert p.linhas[0].conciliar_com_id == m1.id and p.linhas[0].categoria_id == cat.id
+    assert p.linhas[2].conciliar_com_id == m2.id
+    assert "lançado à mão" in p.linhas[0].rotulo
