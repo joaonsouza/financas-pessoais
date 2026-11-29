@@ -461,3 +461,26 @@ def sincronizar_mobile(s: Session, pasta: Path, agora: datetime, hoje: date, *, 
     res = importar_fila(s, pasta, commitar=commitar, hoje=hoje)
     exportar_estado(s, pasta, agora, hoje)
     return {"ativo": True, **res}
+
+
+def resumo_mobile(s: Session, pasta: Path | None = None) -> dict:
+    """Estado resumido da ponte mobile para exibição em Configurações › Backup."""
+    p = pasta or pasta_mobile(s)
+    atualizado_em: datetime | None = None
+    arq_estado = p / "estado.json"
+    if arq_estado.exists():
+        try:
+            gerado = json.loads(arq_estado.read_text(encoding="utf-8")).get("gerado_em")
+            if isinstance(gerado, str) and gerado:
+                atualizado_em = datetime.fromisoformat(gerado)
+        except (OSError, ValueError):
+            pass
+    fila = p / "fila"
+    pendentes = len(list(fila.glob("pendente_*.json"))) if fila.exists() else 0
+    return {
+        "pasta": str(p),
+        "ativo": p.parent.exists(),
+        "atualizado_em": atualizado_em,
+        "pendentes_fila": pendentes,
+        "erro": get_config(s, CHAVE_ERRO_MOBILE, None),
+    }

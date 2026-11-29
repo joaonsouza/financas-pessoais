@@ -311,3 +311,30 @@ def test_importar_fila_suporta_parcelamento_repeticao_recorrencia_e_transferenci
     assert len(trfs) == 2
     assert (trfs[0].conta_id, trfs[0].valor) == (itau.id, -30_000)
     assert (trfs[1].conta_id, trfs[1].valor, trfs[1].caixinha_id, trfs[1].meta_id) == (nubank.id, 30_000, cx.id, meta.id)
+
+
+def test_rota_configuracoes_sincroniza_mobile_e_mostra_status(client, db, tmp_path):
+    from app.services.mobile_sync import CHAVE_PASTA_MOBILE
+
+    itau = nova_conta(db, "Itaú", saldo=50_000)
+    pasta = tmp_path / "mobile"
+    set_config(db, CHAVE_PASTA_MOBILE, str(pasta))
+    db.commit()
+
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440201", "tipo": "despesa", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 1500, "descricao": "Café Forçado", "categoria_id": None,
+    })
+
+    pagina_antes = client.get("/configuracoes?aba=backup")
+    assert pagina_antes.status_code == 200
+    assert "App mobile (Google Drive)" in pagina_antes.text
+    assert "Sincronizar celular agora" in pagina_antes.text
+
+    resp = client.post("/configuracoes/mobile/sincronizar")
+    assert resp.status_code == 200 and "aba=backup" in str(resp.url)
+    assert "estado.json atualizado no Drive" in resp.text
+    assert "1 lançamento(s) importado(s)" in resp.text
+    assert (pasta / "estado.json").exists()
+    db.expire_all()
+    assert db.scalar(select(Lancamento).where(Lancamento.descricao == "Café Forçado")) is not None

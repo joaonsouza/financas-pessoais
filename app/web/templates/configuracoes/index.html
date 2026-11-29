@@ -365,6 +365,34 @@
       {% endfor %}
     </ul>
   </section>
+  {% if mobile %}
+  <section class="{{ cartao_css }} p-5 space-y-4 text-sm mt-6">
+    <div class="flex items-center gap-2">
+      <i data-lucide="smartphone" class="size-5 text-primary"></i>
+      <h2 class="font-semibold text-base">App mobile (Google Drive)</h2>
+    </div>
+    <p class="text-ink-muted">Sincroniza automaticamente a cada 2 minutos enquanto o app estiver aberto: importa lançamentos da fila do celular e atualiza o <span class="font-mono">estado.json</span>.</p>
+    <p class="text-ink-muted">Pasta: <span class="font-mono break-all">{{ mobile.pasta }}</span></p>
+    {% if not mobile.ativo %}
+      <p class="text-warning flex items-center gap-1.5"><i data-lucide="alert-triangle" class="size-4"></i>Pasta do Google Drive não encontrada neste computador.</p>
+    {% else %}
+      <p class="text-ink-muted">
+        {% if mobile.atualizado_em %}
+          Última atualização no Drive: <strong>{{ mobile.atualizado_em.strftime("%d/%m/%Y %H:%M") }}</strong>
+        {% else %}
+          Ainda não sincronizado.
+        {% endif %}
+        {% if mobile.pendentes_fila %} · <strong>{{ mobile.pendentes_fila }}</strong> na fila aguardando importação{% endif %}
+      </p>
+    {% endif %}
+    {% if mobile.erro %}
+      <div role="alert" class="rounded-xl bg-warning/10 border border-warning/30 text-warning px-4 py-3">Último erro na fila mobile: {{ mobile.erro }}</div>
+    {% endif %}
+    <form method="post" action="/configuracoes/mobile/sincronizar">
+      <button class="{{ botao }}"><i data-lucide="refresh-cw" class="size-4"></i>Sincronizar celular agora</button>
+    </form>
+  </section>
+  {% endif %}
 {% endif %}
 </div>
 </div>

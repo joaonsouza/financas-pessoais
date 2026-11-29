@@ -29,6 +29,7 @@ from app.services.gemini import (
     MODELO_GEMINI_PADRAO, remover_chave_gemini, salvar_chave_gemini, ultimos4_gemini,
 )
 from app.services.backup import PASTA_BACKUP_PADRAO, fazer_backup, listar_backups, restaurar_backup
+from app.services.mobile_sync import pasta_mobile, resumo_mobile, sincronizar_mobile
 from app.services.mercado.brapi import remover_token, salvar_token, ultimos4_do_token
 from app.services.openfinance.pluggy import (
     ClientePluggy, OpenFinanceErro, criar_cliente, remover_chaves, salvar_chaves, ultimos4_do_client_id,
@@ -94,6 +95,7 @@ def _tela(request: Request, s: Session, hoje: date, aba: str = "categorias", err
         "pais_sugeridos": sorted({p.nome for p in pais if p.tipo == "despesa"}
                                  | {i.pai for i in proposta or [] if i.pai}),
         "pasta_backup": str(pasta), "backups": [p.name for p in listar_backups(pasta)],
+        "mobile": resumo_mobile(s) if aba == "backup" else None,
         # visão geral (Open Finance desligado também cai nela, pela tela)
         "visao": visao_geral(s, pasta, request.app.state.db_path is not None) if aba in ("geral", "openfinance") else [],
         "prefs": prefs_form or {"teto": formatar_reais(teto_parcelas(s)).removeprefix("R$ "),
@@ -466,6 +468,24 @@ async def restaurar(request: Request, s: Session = Depends(get_session), hoje: d
     restaurar_backup(disponiveis[nome], db_path)
     request.app.state.engine.dispose()
     return _voltar("backup")
+
+
+@router.post("/mobile/sincronizar", response_class=HTMLResponse)
+def sincronizar_mobile_agora(request: Request, s: Session = Depends(get_session),
+                             hoje: date = Depends(get_hoje), agora=Depends(get_agora)):
+    try:
+        res = sincronizar_mobile(s, pasta_mobile(s), agora.replace(tzinfo=None), hoje, commitar=True)
+    except OSError as exc:
+        return _tela(request, s, hoje, "backup", erro=f"Falha ao sincronizar com o Drive: {exc}", status_code=400)
+    if not res["ativo"]:
+        return _tela(request, s, hoje, "backup",
+                     erro="Pasta do Google Drive não encontrada neste computador.", status_code=400)
+    partes = ["App mobile sincronizado: estado.json atualizado no Drive"]
+    if res["importados"]:
+        partes.append(f"{res['importados']} lançamento(s) importado(s)")
+    if res["erros"]:
+        partes.append(f"{res['erros']} arquivo(s) inválido(s) movido(s) para erros/")
+    return _voltar_com_aviso("/configuracoes?aba=backup", " · ".join(partes) + ".")
 
 
 # ---------- IA (Claude API) ----------
