@@ -189,3 +189,39 @@ def test_sincronizar_mobile_ignora_pasta_pai_inexistente(session, tmp_path):
     assert res == {"ativo": False, "importados": 0, "duplicados": 0, "erros": 0}
     assert not pasta_inexistente.exists()
     assert construir_estado(session, datetime(2026, 10, 5, 10, 0), HOJE_TESTE)["ids_processados"] == []
+
+
+def test_rotina_segundo_plano_sincroniza_pula_demo_e_nao_levanta(app_teste, db, tmp_path, monkeypatch):
+    from app import main
+
+    itau = nova_conta(db, "Itaú", saldo=50_000)
+    db.commit()
+    pasta = tmp_path / "mobile"
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440099", "tipo": "despesa", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 1990, "descricao": "Lanche Mobile", "categoria_id": None,
+    })
+
+    # Modo demo: não toca no Drive
+    monkeypatch.setattr(main, "modo_demo", lambda: True)
+    assert main.sincronizar_mobile_em_segundo_plano(
+        app_teste.state.fabrica_sessao, datetime(2026, 10, 5, 15, 0), HOJE_TESTE, pasta=pasta,
+    ) is None
+    assert not (pasta / "estado.json").exists()
+
+    # Modo normal: importa a fila e exporta estado.json
+    monkeypatch.setattr(main, "modo_demo", lambda: False)
+    res = main.sincronizar_mobile_em_segundo_plano(
+        app_teste.state.fabrica_sessao, datetime(2026, 10, 5, 15, 0), HOJE_TESTE, pasta=pasta,
+    )
+    assert res == {"ativo": True, "importados": 1, "duplicados": 0, "erros": 0}
+    assert (pasta / "estado.json").exists()
+
+    # Erro inesperado de I/O nunca levanta
+    def explode(*args, **kwargs):
+        raise OSError("disco indisponível")
+
+    monkeypatch.setattr(main, "sincronizar_mobile", explode)
+    assert main.sincronizar_mobile_em_segundo_plano(
+        app_teste.state.fabrica_sessao, datetime(2026, 10, 5, 15, 5), HOJE_TESTE, pasta=pasta,
+    ) is None

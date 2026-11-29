@@ -23,6 +23,7 @@ from app.services.invest_carteira import (
 from app.services.metas import (
     migrar_para_caixinhas, migrar_provisoes_para_metas, recalcular_metas_automaticas, vincular_aportes_recorrentes,
 )
+from app.services.mobile_sync import pasta_mobile, sincronizar_mobile
 from app.services.openfinance.pluggy import OpenFinanceErro, criar_cliente as criar_cliente_pluggy
 from app.services.openfinance.sincronizar import (
     INTERVALO_AUTO_SYNC, auto_sync_ativo, itens_configurados, precisa_auto_sync, sincronizar_automatico,
@@ -42,6 +43,7 @@ INTERVALO_VERIFICACAO_BACKUP = 3600  # segundos
 INTERVALO_COTACOES = timedelta(minutes=15)  # igual à validade do cache de cotações
 INTERVALO_VERIFICACAO_COTACOES = 60  # segundos; o relógio de parede decide, então acordar do sleep já atualiza
 INTERVALO_VERIFICACAO_OPENFINANCE = 300  # segundos (5 min); o relógio decide pelo intervalo de 6 h
+INTERVALO_VERIFICACAO_MOBILE = 120  # segundos (2 min): ponte JSON com Google Apps Script via Drive
 PREFIXO_COPIA_ANTES_DAS_METAS = "financas.antes-metas-unificadas"  # + -AAAAMMDD-HHMMSS.db: não colide com cópia manual
 
 
@@ -168,6 +170,32 @@ async def _loop_openfinance(fabrica) -> None:
         await asyncio.sleep(INTERVALO_VERIFICACAO_OPENFINANCE)
 
 
+def sincronizar_mobile_em_segundo_plano(fabrica, agora: datetime, hoje: date,
+                                        pasta: Path | None = None) -> dict | None:
+    """Importa lançamentos da fila mobile e atualiza `estado.json` no Google Drive. Nunca levanta."""
+    if modo_demo():
+        return None
+    try:
+        with fabrica() as s:
+            alvo = pasta or pasta_mobile(s)
+            res = sincronizar_mobile(s, alvo, agora, hoje, commitar=True)
+            s.commit()
+            if res["importados"] or res["erros"]:
+                log.info("Mobile sync: %d importados, %d duplicados, %d erros",
+                         res["importados"], res["duplicados"], res["erros"])
+            return res
+    except Exception:
+        log.exception("sincronização mobile em segundo plano falhou")
+    return None
+
+
+async def _loop_mobile(fabrica) -> None:
+    while True:
+        agora = relogio.agora().replace(tzinfo=None)
+        await asyncio.to_thread(sincronizar_mobile_em_segundo_plano, fabrica, agora, agora.date())
+        await asyncio.sleep(INTERVALO_VERIFICACAO_MOBILE)
+
+
 def _pedido_bloqueado(request: Request) -> str | None:
     """O app não tem login e escuta só em 127.0.0.1; isto barra os dois jeitos de um site qualquer chegar nele
     pelo navegador do usuário:
@@ -209,6 +237,7 @@ def criar_app(url_banco: str | None = None, *, rotinas: bool = True) -> FastAPI:
                 tarefas.append(asyncio.create_task(_loop_backup(fabrica, db_path)))
                 tarefas.append(asyncio.create_task(_loop_cotacoes(fabrica)))
                 tarefas.append(asyncio.create_task(_loop_openfinance(fabrica)))
+                tarefas.append(asyncio.create_task(_loop_mobile(fabrica)))
         yield
         for tarefa in tarefas:
             tarefa.cancel()
