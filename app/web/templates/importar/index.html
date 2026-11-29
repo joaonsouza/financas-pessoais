@@ -6,6 +6,7 @@
 {% set cartao_css = "bg-card rounded-[20px] border border-line shadow-[0_4px_6px_rgba(0,0,0,0.04)]" %}
 {% set botao = "inline-flex items-center gap-2 bg-primary text-white rounded-xl px-4 h-11 font-medium hover:bg-primary-strong transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
 {% set botao_sec = "inline-flex items-center gap-2 bg-primary-soft text-primary rounded-xl px-4 h-11 font-medium hover:bg-primary-soft/70 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
+{% set botao_sutil = "inline-flex items-center gap-1.5 h-11 px-3 rounded-xl text-sm font-medium text-ink-muted hover:text-ink hover:bg-page transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
 {% set rotulo_css = "flex flex-col gap-1 text-sm font-medium text-ink-muted" %}
 
 {% if erro %}
@@ -45,64 +46,91 @@
 {% endif %}
 
 {% if of_configurado and open_finance_ativo %}
-  <section class="{{ cartao_css }} p-5 mb-6 flex flex-wrap items-center gap-x-6 gap-y-3" aria-labelledby="titulo-openfinance">
-    <div class="min-w-0 flex-1">
-      <h2 id="titulo-openfinance" class="font-semibold flex items-center gap-2"><i data-lucide="landmark" class="size-5 text-primary"></i>Open Finance</h2>
-      <p class="text-sm text-ink-muted mt-1">Sincroniza os cartões conectados na Pluggy (faturas abertas e fechadas). Você revisa antes de gravar; arquivos e lançamentos manuais seguem funcionando normalmente.</p>
+  <section class="{{ cartao_css }} p-5 mb-6 space-y-4" aria-labelledby="titulo-openfinance">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 id="titulo-openfinance" class="font-semibold flex items-center gap-2"><i data-lucide="landmark" class="size-5 text-primary"></i>Open Finance</h2>
+          <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium {{ 'bg-income/15 text-income' if of_auto_ativo else 'bg-page text-ink-muted' }}">
+            <i data-lucide="{{ 'check-circle' if of_auto_ativo else 'hand' }}" class="size-3.5"></i>{{ "Automático" if of_auto_ativo else "Manual" }}
+          </span>
+        </div>
+        <p class="text-sm text-ink-muted mt-1">Última sincronização: {{ of_ultima_sync }} · faturas abertas e fechadas dos cartões conectados.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="/configuracoes?aba=openfinance" class="{{ botao_sutil }}"><i data-lucide="settings" class="size-4"></i>Configurar</a>
+        <form method="post" action="/importar/sincronizar"><button class="{{ botao }}"><i data-lucide="refresh-cw" class="size-4"></i>Sincronizar Open Finance</button></form>
+      </div>
     </div>
-    <form method="post" action="/importar/sincronizar"><button class="{{ botao }}"><i data-lucide="refresh-cw" class="size-4"></i>Sincronizar Open Finance</button></form>
+    {% if of_pendencias %}
+      <div role="alert" class="rounded-xl bg-warning/10 border border-warning/30 text-warning px-4 py-3 text-sm flex items-start gap-2">
+        <i data-lucide="alert-triangle" class="size-4 shrink-0 mt-0.5"></i>
+        <div class="space-y-1">
+          <div class="font-medium">Há itens aguardando sua revisão manual:</div>
+          <ul class="list-disc pl-5">{% for p in of_pendencias %}<li>{{ p }}</li>{% endfor %}</ul>
+        </div>
+      </div>
+    {% endif %}
+    {% if cartoes_of %}
+      <div class="flex flex-wrap gap-2 pt-1 border-t border-line">
+        {% for k in cartoes_of %}
+          <span class="inline-flex items-center gap-2 rounded-xl border border-line bg-page px-3 py-1.5 text-sm">
+            <i data-lucide="{{ 'check-circle' if k.em_dia else 'clock' }}" class="size-4 {{ 'text-income' if k.em_dia else 'text-ink-muted' }}"></i>
+            <span class="font-medium">{{ k.conta.nome }}</span>
+            <span class="text-ink-muted">· {{ k.texto }}</span>
+          </span>
+        {% endfor %}
+      </div>
+    {% endif %}
   </section>
 {% endif %}
 
-{% if cartoes %}
-  <section class="mb-6" aria-labelledby="titulo-cartoes">
-    <h2 id="titulo-cartoes" class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="credit-card" class="size-5 text-primary"></i>Faturas por cartão</h2>
-    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      {% for k in cartoes %}
-        <form method="post" action="/importar" enctype="multipart/form-data" class="{{ cartao_css }} p-5 flex flex-col gap-3"
-              x-data="{ arrastando: false, nome: '' }">
-          <input type="hidden" name="conta_id" value="{{ k.conta.id }}">
-          <div class="font-medium truncate">{{ k.conta.nome }}</div>
-          {% if k.ultima is none %}
-            <div role="alert" class="rounded-xl bg-expense/10 border border-expense/30 text-expense px-3 py-2 text-sm flex items-start gap-2"><i data-lucide="alert-triangle" class="size-4 shrink-0 mt-0.5"></i><span>Nenhuma importação ainda.</span></div>
-          {% elif k.atrasado %}
-            <div role="alert" class="rounded-xl bg-expense/10 border border-expense/30 text-expense px-3 py-2 text-sm flex items-start gap-2"><i data-lucide="alert-triangle" class="size-4 shrink-0 mt-0.5"></i><span>Sem importar há {{ k.dias }} dias. Última em {{ k.ultima.strftime("%d/%m/%Y") }}.</span></div>
-          {% else %}
-            <div class="text-sm text-ink-muted">Última importação: {{ k.ultima.strftime("%d/%m/%Y") }}{% if k.dias == 0 %} (hoje){% elif k.dias == 1 %} (ontem){% else %} (há {{ k.dias }} dias){% endif %}</div>
-          {% endif %}
-          <label class="flex flex-col items-center justify-center gap-1 text-center rounded-2xl border-2 border-dashed px-3 py-6 cursor-pointer transition-colors duration-150 focus-within:ring-4 focus-within:ring-primary/30"
-                 :class="arrastando ? 'border-primary bg-primary-soft' : 'border-line hover:border-primary'"
-                 @dragover.prevent="arrastando = true" @dragleave.prevent="arrastando = false"
-                 @drop.prevent="arrastando = false; $refs.arquivo.files = $event.dataTransfer.files; nome = $refs.arquivo.files[0]?.name || ''">
-            <i data-lucide="upload" class="size-6 text-primary"></i>
-            <span class="text-sm font-medium break-all" x-text="nome || 'Arraste ou clique para escolher'">Arraste ou clique para escolher</span>
-            <input type="file" name="arquivo" accept=".ofx,.csv,.pdf,.xlsx" required x-ref="arquivo" class="sr-only"
-                   @change="nome = $refs.arquivo.files[0]?.name || ''">
-          </label>
-          <button class="{{ botao }} justify-center"><i data-lucide="file-search" class="size-4"></i>Ler e revisar</button>
-        </form>
-      {% endfor %}
-    </div>
-  </section>
-{% endif %}
+<section class="{{ cartao_css }} p-5 mb-6" aria-labelledby="titulo-envio"
+         x-data="{ arrastando: false, nome: '', contaSel: '' }">
+  <div class="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+    <h2 id="titulo-envio" class="font-semibold flex items-center gap-2"><i data-lucide="file-up" class="size-5 text-primary"></i>Enviar arquivo</h2>
+    <span class="text-xs text-ink-muted">OFX, CSV, PDF ou XLSX do Itaú · só lido em memória</span>
+  </div>
 
-<section class="{{ cartao_css }} p-5 mb-6" aria-labelledby="titulo-envio">
-  <h2 id="titulo-envio" class="font-semibold mb-4">Enviar arquivo</h2>
-  <form method="post" action="/importar" enctype="multipart/form-data" class="flex flex-col gap-4"
-        x-data="{ arrastando: false, nome: '' }">
-    <label class="flex flex-col items-center justify-center gap-2 text-center rounded-2xl border-2 border-dashed px-4 py-10 cursor-pointer transition-colors duration-150 focus-within:ring-4 focus-within:ring-primary/30"
+  {% if cartoes_arquivo %}
+    <div class="mb-4">
+      <div class="text-xs font-medium text-ink-muted mb-2">Cartões por arquivo (clique para selecionar):</div>
+      <div class="flex flex-wrap gap-2">
+        {% for k in cartoes_arquivo %}
+          {% set cid = k.conta.id|string %}
+          <button type="button" data-chip-cartao="{{ cid }}"
+                  @click="contaSel = (contaSel === '{{ cid }}' ? '' : '{{ cid }}')"
+                  :aria-pressed="contaSel === '{{ cid }}'"
+                  :class="contaSel === '{{ cid }}' ? 'border-primary bg-primary-soft text-primary' : 'border-line bg-page text-ink hover:border-primary/50'"
+                  class="inline-flex items-center gap-2 h-11 px-3.5 rounded-xl border text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20">
+            <i data-lucide="{{ 'alert-triangle' if k.atrasado else 'credit-card' }}"
+               :class="contaSel === '{{ cid }}' ? 'text-primary' : '{{ 'text-expense' if k.atrasado else 'text-ink-muted' }}'"
+               class="size-4"></i>
+            <span class="font-medium">{{ k.conta.nome }}</span>
+            <span :class="contaSel === '{{ cid }}' ? 'text-primary' : '{{ 'text-expense' if k.atrasado else 'text-ink-muted' }}'"
+                  class="text-xs">
+              {% if k.ultima is none %}sem importação{% elif k.dias == 0 %}hoje{% elif k.dias == 1 %}ontem{% else %}há {{ k.dias }}d{% endif %}
+            </span>
+          </button>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  <form method="post" action="/importar" enctype="multipart/form-data" class="flex flex-col gap-4">
+    <label class="flex flex-col items-center justify-center gap-2 text-center rounded-2xl border-2 border-dashed px-4 py-8 cursor-pointer transition-colors duration-150 focus-within:ring-4 focus-within:ring-primary/30"
            :class="arrastando ? 'border-primary bg-primary-soft' : 'border-line hover:border-primary'"
            @dragover.prevent="arrastando = true" @dragleave.prevent="arrastando = false"
            @drop.prevent="arrastando = false; $refs.arquivo.files = $event.dataTransfer.files; nome = $refs.arquivo.files[0]?.name || ''">
-      <i data-lucide="upload" class="size-8 text-primary"></i>
+      <i data-lucide="upload" class="size-7 text-primary"></i>
       <span class="font-medium" x-text="nome || 'Arraste o arquivo aqui ou clique para escolher'">Arraste o arquivo aqui ou clique para escolher</span>
-      <span class="text-sm text-ink-muted">OFX, CSV, PDF (fatura ou extrato) ou a planilha da fatura do Itaú (Excel, inclusive a fatura aberta). O arquivo não é salvo no computador, só lido.</span>
+      <span class="text-sm text-ink-muted">Fatura ou extrato bancário (OFX, CSV, PDF ou planilha Excel do Itaú).</span>
       <input type="file" name="arquivo" accept=".ofx,.csv,.pdf,.xlsx" required x-ref="arquivo" class="sr-only"
              @change="nome = $refs.arquivo.files[0]?.name || ''">
     </label>
     <div class="flex flex-wrap items-end gap-4">
       <label class="{{ rotulo_css }}">Conta ou cartão (opcional)
-        <select name="conta_id" class="{{ campo }} min-w-64">
+        <select name="conta_id" x-model="contaSel" class="{{ campo }} min-w-64">
           <option value="">Descobrir pelo arquivo</option>
           {% for c in contas %}<option value="{{ c.id }}">{{ c.nome }}{{ " (cartão)" if c.tipo == "cartao" }}</option>{% endfor %}
         </select>
@@ -115,33 +143,29 @@
   </form>
 </section>
 
-{% if sugestoes %}
-  <section class="mb-6" aria-labelledby="titulo-assinaturas">
-    <h2 id="titulo-assinaturas" class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="repeat" class="size-5 text-primary"></i>Cadastrar assinatura?</h2>
-    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      {% for x in sugestoes %}
-        <form method="post" action="/importar/recorrencia" class="{{ cartao_css }} p-5 flex flex-col gap-2">
-          <input type="hidden" name="descricao" value="{{ x.descricao }}">
-          <input type="hidden" name="conta_id" value="{{ x.conta_id }}">
-          <div class="font-medium truncate">{{ x.descricao }}</div>
-          <div class="text-sm text-ink-muted">{{ contas_por_id[x.conta_id].nome }} · {{ x.meses|length }} meses seguidos</div>
-          <div class="flex items-baseline gap-2"><span class="text-xl font-semibold text-expense tabular-nums">{{ x.valor|reais }}</span><span class="text-sm text-ink-muted">por mês</span></div>
-          <div class="text-sm text-ink-muted tabular-nums">Custo anual: {{ x.custo_anual|reais }}</div>
-          <button class="{{ botao_sec }} mt-2 justify-center"><i data-lucide="repeat" class="size-4"></i>Cadastrar assinatura</button>
-        </form>
-      {% endfor %}
-    </div>
-  </section>
-{% endif %}
-
-<section class="{{ cartao_css }} overflow-hidden" aria-labelledby="titulo-historico">
-  <h2 id="titulo-historico" class="font-semibold p-5 pb-3">Histórico de importações</h2>
+<section class="{{ cartao_css }} overflow-hidden" aria-labelledby="titulo-historico"
+         x-data="{ mostrarTudo: false }">
+  <div class="p-5 pb-3 flex flex-wrap items-center justify-between gap-2">
+    <h2 id="titulo-historico" class="font-semibold">Histórico de importações</h2>
+    {% if historico|length > 5 %}
+      <button type="button" @click="mostrarTudo = !mostrarTudo"
+              class="inline-flex items-center gap-1.5 h-11 px-3 rounded-xl text-sm font-medium text-primary hover:bg-primary-soft transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30">
+        <span x-text="mostrarTudo ? 'Mostrar menos' : 'Ver todas ({{ historico|length }})'">Ver todas ({{ historico|length }})</span>
+      </button>
+    {% endif %}
+  </div>
   {% if historico %}
     <ul class="divide-y divide-line">
       {% for h in historico %}
-        <li class="px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <li {% if loop.index0 >= 5 %}x-show="mostrarTudo" x-cloak{% endif %}
+            class="px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div class="flex-1 min-w-48">
-            <div class="font-medium truncate {{ 'line-through text-ink-muted' if h.desfeita }}">{{ h.arquivo_nome }}</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium truncate {{ 'line-through text-ink-muted' if h.desfeita }}">{{ h.arquivo_nome }}</span>
+              <span class="rounded-full px-2 py-0.5 text-xs font-medium {{ 'bg-primary-soft text-primary' if h.tipo == 'openfinance' else 'bg-page text-ink-muted' }}">
+                {{ "Open Finance" if h.tipo == "openfinance" else "Arquivo" }}
+              </span>
+            </div>
             <div class="text-sm text-ink-muted">{{ h.criada_em.strftime("%d/%m/%Y %H:%M") }} · {{ contas_por_id[h.conta_id].nome }}</div>
           </div>
           <div class="text-sm text-ink-muted tabular-nums">{{ h.qtd_novas }} novas · {{ h.qtd_conciliadas }} conciliadas · {{ h.qtd_duplicadas }} duplicadas</div>

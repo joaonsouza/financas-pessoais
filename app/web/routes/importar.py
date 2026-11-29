@@ -26,16 +26,21 @@ from app.services.openfinance.pluggy import ClientePluggy, OpenFinanceErro, cria
 from app.services.openfinance.sincronizar import (
     PropostaPorConta,
     StatusItem,
+    auto_sync_ativo,
     desvincular_conta,
     ignorar_conta,
     itens_configurados,
+    pendencias_auto,
     propor_para_conta,
     propor_sincronizacao,
     registrar_sincronizacao,
     status_dos_itens,
+    ultima_sincronizacao,
+    ultima_sync_da_conta,
+    vinculos_pluggy,
 )
 from app.web.deps import get_hoje, get_session
-from app.web.templating import render
+from app.web.templating import render, templates
 
 router = APIRouter(prefix="/importar")
 
@@ -80,6 +85,13 @@ def _situacao_cartoes(s: Session, contas: list[Conta], hoje: date) -> list[Situa
     return situacoes
 
 
+def _texto_ultima_sync(ultima: date | None, hoje: date) -> str:
+    if ultima is None:
+        return "ainda não sincronizado"
+    dias = (hoje - ultima).days
+    return "hoje" if dias <= 0 else "há 1 dia" if dias == 1 else f"há {dias} dias"
+
+
 def _tela_inicial(request: Request, s: Session, hoje: date, *, erro: str | None = None,
                   token: str | None = None, entrada: Entrada | None = None, pode_ia: bool = False,
                   escolher_conta: list[Conta] | None = None, feita: Importacao | None = None,
@@ -87,13 +99,39 @@ def _tela_inicial(request: Request, s: Session, hoje: date, *, erro: str | None 
     contas = _contas(s)
     por_id = {c.id: c for c in s.scalars(select(Conta))}
     historico = list(s.scalars(select(Importacao).order_by(Importacao.criada_em.desc(), Importacao.id.desc()).limit(20)))
+    of_configurado = obter_chaves() is not None and bool(itens_configurados(s))
+    of_visivel = of_configurado and bool(templates.env.globals.get("open_finance_ativo"))
+    vinculos = vinculos_pluggy(s) if of_visivel else {}
+    acc_por_conta: dict[int, list[str]] = {}
+    for acc_id, cid in vinculos.items():
+        if isinstance(cid, int):
+            acc_por_conta.setdefault(cid, []).append(acc_id)
+    cartoes_of: list[dict] = []
+    cartoes_arquivo: list[SituacaoCartao] = []
+    for k in _situacao_cartoes(s, contas, hoje):
+        if k.conta.id in acc_por_conta:
+            datas_sync = [d for aid in acc_por_conta[k.conta.id] if (d := ultima_sync_da_conta(s, aid)) is not None]
+            if k.ultima is not None:
+                datas_sync.append(k.ultima.date())
+            mais_recente = max(datas_sync) if datas_sync else None
+            cartoes_of.append({
+                "conta": k.conta,
+                "ultima": mais_recente,
+                "texto": _texto_ultima_sync(mais_recente, hoje),
+                "em_dia": mais_recente is not None and (hoje - mais_recente).days <= DIAS_ALERTA_IMPORTACAO,
+            })
+        else:
+            cartoes_arquivo.append(k)
     return render(request, "importar/index.html", {
         "contas": contas, "contas_por_id": por_id, "historico": historico, "erro": erro,
-        "cartoes": _situacao_cartoes(s, contas, hoje),
+        "cartoes_of": cartoes_of, "cartoes_arquivo": cartoes_arquivo,
         "token": token, "entrada": entrada, "pode_ia": pode_ia, "escolher_conta": escolher_conta,
-        "feita": feita, "sugestoes": sugestoes_de_inclusao(s, hoje)[:6],
+        "feita": feita,
         "ia_configurada": obter_chave() is not None,
-        "of_configurado": obter_chaves() is not None and bool(itens_configurados(s)),
+        "of_configurado": of_configurado,
+        "of_auto_ativo": auto_sync_ativo(s) if of_visivel else False,
+        "of_ultima_sync": _texto_ultima_sync(ultima_sincronizacao(s), hoje) if of_visivel else None,
+        "of_pendencias": pendencias_auto(s) if of_visivel else [],
     }, status_code=status_code)
 
 
