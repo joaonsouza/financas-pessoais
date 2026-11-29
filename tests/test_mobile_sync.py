@@ -1,0 +1,191 @@
+import json
+from datetime import date, datetime
+from pathlib import Path
+
+from sqlalchemy import func, select
+
+from app.importers.base import ResultadoLeitura, TransacaoBruta
+from app.models import Fatura, Lancamento, get_config, set_config
+from app.services.importacao import propor_importacao
+from app.services.mobile_sync import (
+    CHAVE_ERRO_MOBILE,
+    CHAVE_IDS_IMPORTADOS,
+    construir_estado,
+    exportar_estado,
+    importar_fila,
+    sincronizar_mobile,
+)
+from tests.conftest import HOJE_TESTE
+from tests.factories import nova_categoria, nova_conta, novo_cartao, novo_lancamento
+
+
+def _escrever_pendente(pasta: Path, item: dict, nome: str | None = None) -> Path:
+    fila = pasta / "fila"
+    fila.mkdir(parents=True, exist_ok=True)
+    arq = fila / (nome or f"pendente_{item['id']}.json")
+    arq.write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
+    return arq
+
+
+def test_exportar_estado_contem_saldos_brl_usd_cartoes_categorias_e_ultimos_30(session, tmp_path):
+    itau = nova_conta(session, "Itaú", saldo=100_000)
+    nova_conta(session, "Reserva", tipo="investimento", saldo=500_000, sl=False)
+    nomad = nova_conta(session, "Nomad", saldo=25_000)
+    nomad.moeda = "USD"
+    cartao = novo_cartao(session, "Cartão Itaú", pagadora=itau, limite=500_000, fechamento=5, vencimento=12)
+    cat_d = nova_categoria(session, "Mercado", tipo="despesa")
+    cat_r = nova_categoria(session, "Salário", tipo="receita")
+    # 35 lançamentos efetivados para testar corte em 30
+    for i in range(35):
+        novo_lancamento(session, itau, date(2026, 9, 1 + (i % 28)), -100 * (i + 1),
+                        descricao=f"Compra {i}", categoria=cat_d, status="efetivado")
+    novo_lancamento(session, itau, date(2026, 10, 2), 300_000, descricao="Salario Out",
+                    tipo="receita", categoria=cat_r, status="efetivado")
+    novo_lancamento(session, nomad, date(2026, 10, 2), -5_000, descricao="Cafe USD", status="efetivado")
+    session.flush()
+
+    agora = datetime(2026, 10, 5, 14, 30)
+    pasta = tmp_path / "mobile"
+    arq = exportar_estado(session, pasta, agora, HOJE_TESTE)
+    assert arq == pasta / "estado.json" and arq.exists()
+    assert not (pasta / "estado.json.tmp").exists()
+
+    dados = json.loads(arq.read_text(encoding="utf-8"))
+    assert dados["versao"] == 1
+    assert dados["gerado_em"] == "2026-10-05T14:30:00"
+    assert dados["mes"] == "2026-10"
+    assert len(dados["ultimos_lancamentos"]) == 30
+
+    por_nome = {c["nome"]: c for c in dados["contas"]}
+    assert por_nome["Itaú"]["entra_saldo_liquido"] is True and por_nome["Itaú"]["moeda"] == "BRL"
+    assert por_nome["Reserva"]["entra_saldo_liquido"] is False
+    # USD: saldo_atual em centavos nativos USD (250.00 - 50.00 = 200.00 -> 20000), nunca BRL sob rótulo USD
+    assert por_nome["Nomad"]["moeda"] == "USD" and por_nome["Nomad"]["saldo_atual"] == 20_000
+    assert "saldo_atual_brl" in por_nome["Nomad"]
+
+    assert len(dados["cartoes"]) == 1
+    c_json = dados["cartoes"][0]
+    assert c_json["id"] == cartao.id and c_json["limite"] == 500_000
+    assert "fatura_aberta" in c_json and "fatura_fechada" in c_json
+
+    assert any(c["id"] == cat_d.id for c in dados["categorias"]["despesa"])
+    assert any(c["id"] == cat_r.id for c in dados["categorias"]["receita"])
+
+
+def test_importar_fila_cria_despesa_conta_cartao_receita_idempotente_e_concilia_com_openfinance(session, tmp_path):
+    itau = nova_conta(session, "Itaú", saldo=100_000)
+    cartao = novo_cartao(session, "Cartão Nubank", pagadora=itau, limite=300_000, fechamento=25, vencimento=1)
+    cat_d = nova_categoria(session, "Restaurante", tipo="despesa")
+    cat_r = nova_categoria(session, "Freelance", tipo="receita")
+    session.flush()
+
+    pasta = tmp_path / "mobile"
+    u1 = "550e8400-e29b-41d4-a716-446655440001"
+    u2 = "550e8400-e29b-41d4-a716-446655440002"
+    u3 = "550e8400-e29b-41d4-a716-446655440003"
+    f1 = _escrever_pendente(pasta, {
+        "id": u1, "criado_em": "2026-10-05T12:00:00", "tipo": "despesa", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 4590, "descricao": "Almoço Centro", "categoria_id": cat_d.id,
+    })
+    f2 = _escrever_pendente(pasta, {
+        "id": u2, "criado_em": "2026-10-05T12:05:00", "tipo": "despesa", "conta_id": cartao.id,
+        "data": "2026-10-05", "valor": 8990, "descricao": "Farmacia Popular", "categoria_id": cat_d.id,
+    })
+    f3 = _escrever_pendente(pasta, {
+        "id": u3, "criado_em": "2026-10-05T12:10:00", "tipo": "receita", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 150_000, "descricao": "Freela App", "categoria_id": cat_r.id,
+    })
+
+    res = importar_fila(session, pasta)
+    assert res == {"importados": 3, "duplicados": 0, "erros": 0}
+    assert not f1.exists() and not f2.exists() and not f3.exists()
+    assert set(get_config(session, CHAVE_IDS_IMPORTADOS, [])) == {u1, u2, u3}
+
+    lancs = list(session.scalars(select(Lancamento).order_by(Lancamento.id)))
+    assert len(lancs) == 3
+    assert all(l.origem == "manual" and l.status == "efetivado" and l.hash_dedup is None for l in lancs)
+    assert [(l.conta_id, l.tipo, l.valor) for l in lancs] == [
+        (itau.id, "despesa", -4590),
+        (cartao.id, "despesa", -8990),
+        (itau.id, "receita", 150_000),
+    ]
+    assert lancs[1].fatura_id is not None and session.get(Fatura, lancs[1].fatura_id).competencia == "2026-10"
+
+    # Reaparecimento do mesmo UUID (atraso de sync do Drive): não duplica e apaga o arquivo
+    f2_dup = _escrever_pendente(pasta, {
+        "id": u2, "criado_em": "2026-10-05T12:05:00", "tipo": "despesa", "conta_id": cartao.id,
+        "data": "2026-10-05", "valor": 8990, "descricao": "Farmacia Popular", "categoria_id": cat_d.id,
+    })
+    res_dup = importar_fila(session, pasta)
+    assert res_dup == {"importados": 0, "duplicados": 1, "erros": 0}
+    assert not f2_dup.exists()
+    assert session.scalar(select(func.count(Lancamento.id))) == 3
+
+    # Reconciliação automática quando Open Finance trouxer a mesma compra no cartão depois
+    of_res = ResultadoLeitura(
+        origem="openfinance", banco=None, tipo_conta="cartao", identificador_conta="pluggy:nu",
+        transacoes=[TransacaoBruta(date(2026, 10, 5), "Farmacia Popular", "FARMACIA POPULAR", -8990, id_externo="pl-1")],
+    )
+    prop = propor_importacao(session, of_res, cartao, HOJE_TESTE)
+    assert prop.linhas[0].status == "conciliar" and prop.linhas[0].conciliar_com_id == lancs[1].id
+
+
+def test_importar_fila_isola_arquivos_invalidos_em_erros_sem_travar_validos(session, tmp_path):
+    itau = nova_conta(session, "Itaú")
+    cartao = novo_cartao(session, "Cartão", pagadora=itau)
+    session.flush()
+    pasta = tmp_path / "mobile"
+    (pasta / "fila").mkdir(parents=True)
+
+    # 1) JSON quebrado
+    (pasta / "fila" / "pendente_quebrado.json").write_text("{json invalido", encoding="utf-8")
+    # 2) Receita em cartão (inválido)
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440010", "tipo": "receita", "conta_id": cartao.id,
+        "data": "2026-10-05", "valor": 5000, "descricao": "Estorno errado", "categoria_id": None,
+    })
+    # 3) Valor <= 0
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440011", "tipo": "despesa", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 0, "descricao": "Zero", "categoria_id": None,
+    })
+    # 4) Válido
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440012", "tipo": "despesa", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 1200, "descricao": "Cafe", "categoria_id": None,
+    })
+
+    res = importar_fila(session, pasta)
+    assert res == {"importados": 1, "duplicados": 0, "erros": 3}
+    assert len(list((pasta / "erros").glob("*.json"))) == 3
+    assert len(list((pasta / "fila").glob("*.json"))) == 0
+    assert get_config(session, CHAVE_ERRO_MOBILE) is not None
+
+
+def test_erro_mobile_sync_so_limpa_em_lote_nao_vazio_sem_erros(session, tmp_path):
+    itau = nova_conta(session, "Itaú")
+    session.flush()
+    pasta = tmp_path / "mobile"
+    set_config(session, CHAVE_ERRO_MOBILE, "erro anterior")
+
+    # Fila vazia: não apaga o erro registrado
+    assert importar_fila(session, pasta) == {"importados": 0, "duplicados": 0, "erros": 0}
+    assert get_config(session, CHAVE_ERRO_MOBILE) == "erro anterior"
+
+    # Lote válido não vazio sem erros: limpa o erro
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440020", "tipo": "despesa", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 2500, "descricao": "Padaria", "categoria_id": None,
+    })
+    assert importar_fila(session, pasta) == {"importados": 1, "duplicados": 0, "erros": 0}
+    assert get_config(session, CHAVE_ERRO_MOBILE) is None
+
+
+def test_sincronizar_mobile_ignora_pasta_pai_inexistente(session, tmp_path):
+    nova_conta(session, "Itaú")
+    session.flush()
+    pasta_inexistente = tmp_path / "nao-existe" / "mobile"
+    res = sincronizar_mobile(session, pasta_inexistente, datetime(2026, 10, 5, 10, 0), HOJE_TESTE)
+    assert res == {"ativo": False, "importados": 0, "duplicados": 0, "erros": 0}
+    assert not pasta_inexistente.exists()
+    assert construir_estado(session, datetime(2026, 10, 5, 10, 0), HOJE_TESTE)["ids_processados"] == []
