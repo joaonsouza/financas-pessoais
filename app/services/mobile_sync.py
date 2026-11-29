@@ -26,7 +26,7 @@ from app.services.backup import PASTA_BACKUP_PADRAO
 from app.services.caixinhas import marcar_caixinha
 from app.services.categorizar_ia import categorias_usaveis, rotulo_categoria
 from app.services.entrada_rapida import NovaEntrada, REPETICOES, registrar_entrada
-from app.services.faturas import cartoes_ativos, datas_fatura, fatura_do_mes, resumo_cartao
+from app.services.faturas import cartoes_ativos, datas_fatura, fatura_do_mes, melhor_cartao_hoje, resumo_cartao
 from app.services.resumo_mes import totais_mes
 from app.services.saldos import saldo_liquido, saldos_contas
 
@@ -72,6 +72,46 @@ def _opcoes_fatura_cartao(cartao: Conta, hoje: date) -> list[dict]:
     ]
 
 
+def _fatura_pendente_cartao(fm: dict, r: dict) -> dict:
+    """Próxima fatura ainda não paga do cartão (priorizando a de vencimento mais próximo com valor > 0)."""
+    candidatas: dict[str, dict] = {}
+    for item in (
+        {
+            "competencia": fm["competencia"],
+            "total": fm["total"],
+            "vencimento": fm["vencimento"].isoformat(),
+            "fechamento": fm["fechamento"].isoformat(),
+            "status": fm["status"],
+            "status_chave": fm["status_chave"],
+        },
+        {
+            "competencia": r["fechada"]["competencia"],
+            "total": r["fechada"]["total"],
+            "vencimento": r["fechada"]["vencimento"].isoformat(),
+            "fechamento": "",
+            "status": r["fechada"]["status"],
+            "status_chave": r["fechada"]["status_chave"],
+        },
+        {
+            "competencia": r["competencia"],
+            "total": r["total"],
+            "vencimento": r["vencimento"].isoformat(),
+            "fechamento": r["fechamento"].isoformat(),
+            "status": r["status"],
+            "status_chave": r["status_chave"],
+        },
+    ):
+        comp = item["competencia"]
+        if comp not in candidatas or not candidatas[comp]["fechamento"]:
+            candidatas[comp] = item
+    ordenadas = sorted(candidatas.values(), key=lambda x: x["vencimento"])
+    nao_pagas = [f for f in ordenadas if f["status_chave"] != "paga"]
+    for f in nao_pagas:
+        if f["total"] > 0:
+            return f
+    return nao_pagas[0] if nao_pagas else ordenadas[-1]
+
+
 def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
     """Snapshot leve (somente leitura) para o Web App mobile: sem chaves, CPF ou dados sensíveis."""
     mes = competencia_de(hoje)
@@ -96,8 +136,12 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
     ]
 
     cartoes_json = []
+    total_cartoes_pendentes = 0
     for c, fm in zip(cartoes, faturas_mes):
         r = resumo_cartao(s, c, hoje)
+        fp = _fatura_pendente_cartao(fm, r)
+        if c.moeda == "BRL" and fp["status_chave"] != "paga" and fp["total"] > 0:
+            total_cartoes_pendentes += fp["total"]
         cartoes_json.append({
             "id": c.id,
             "nome": c.nome,
@@ -105,27 +149,47 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
             "moeda": c.moeda,
             "limite": r["limite"],
             "disponivel": r["disponivel"],
+            "fatura_pendente": fp,
             "fatura_mes": {
                 "competencia": fm["competencia"],
                 "total": fm["total"],
                 "vencimento": fm["vencimento"].isoformat(),
                 "fechamento": fm["fechamento"].isoformat(),
                 "status": fm["status"],
+                "status_chave": fm["status_chave"],
             },
             "fatura_aberta": {
                 "competencia": r["competencia"],
                 "total": r["total"],
                 "vencimento": r["vencimento"].isoformat(),
                 "fechamento": r["fechamento"].isoformat(),
+                "status": r["status"],
+                "status_chave": r["status_chave"],
             },
             "fatura_fechada": {
                 "competencia": r["fechada"]["competencia"],
                 "total": r["fechada"]["total"],
                 "vencimento": r["fechada"]["vencimento"].isoformat(),
                 "status": r["fechada"]["status"],
+                "status_chave": r["fechada"]["status_chave"],
             },
             "faturas_opcoes": _opcoes_fatura_cartao(c, hoje),
         })
+
+    mc = melhor_cartao_hoje(s, hoje)
+    melhor_cartao_json = (
+        {
+            "id": mc["cartao"].id,
+            "nome": mc["cartao"].nome,
+            "cor": mc["cartao"].cor,
+            "moeda": mc["cartao"].moeda,
+            "vencimento": mc["vencimento"].isoformat(),
+            "dias": mc["dias"],
+            "disponivel": mc["disponivel"],
+        }
+        if mc is not None
+        else None
+    )
 
     todas_cats = {c.id: c for c in s.scalars(select(Categoria))}
     cats_json = {
@@ -191,9 +255,11 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
             "receitas_efetivado": totais.receitas_efetivado,
             "despesas_efetivado": totais.despesas_efetivado,
             "total_cartoes_mes": sum(f["total"] for f in faturas_mes),
+            "total_cartoes_pendentes": total_cartoes_pendentes,
         },
         "contas": contas_json,
         "cartoes": cartoes_json,
+        "melhor_cartao": melhor_cartao_json,
         "categorias": cats_json,
         "caixinhas": caixinhas_json,
         "objetivos": objetivos_json,
