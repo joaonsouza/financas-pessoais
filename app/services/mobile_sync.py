@@ -96,7 +96,7 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
     ]
 
     cartoes_json = []
-    for c in cartoes:
+    for c, fm in zip(cartoes, faturas_mes):
         r = resumo_cartao(s, c, hoje)
         cartoes_json.append({
             "id": c.id,
@@ -105,6 +105,13 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
             "moeda": c.moeda,
             "limite": r["limite"],
             "disponivel": r["disponivel"],
+            "fatura_mes": {
+                "competencia": fm["competencia"],
+                "total": fm["total"],
+                "vencimento": fm["vencimento"].isoformat(),
+                "fechamento": fm["fechamento"].isoformat(),
+                "status": fm["status"],
+            },
             "fatura_aberta": {
                 "competencia": r["competencia"],
                 "total": r["total"],

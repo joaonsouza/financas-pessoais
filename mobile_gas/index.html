@@ -888,18 +888,16 @@
           }
         } else if (cartaoPorId[p.conta_id]) {
           var cartao = cartaoPorId[p.conta_id];
+          var fm = cartao.fatura_mes || cartao.fatura_aberta || {};
           var ab = cartao.fatura_aberta || {};
           var limiteDelta = p.repetir === "repetida" && p.parcelas >= 2 ? p.valor * p.parcelas : p.valor;
           cartoesLimiteAdj[cartao.id] += limiteDelta;
-          var entraFaturaAberta = !p.fatura_competencia || p.fatura_competencia === ab.competencia;
-          if (entraFaturaAberta) {
+          var entraFaturaMes = p.fatura_competencia
+            ? p.fatura_competencia === fm.competencia
+            : (fm.competencia === ab.competencia && (!fm.fechamento || p.data <= fm.fechamento));
+          if (entraFaturaMes) {
             cartoesFaturaAdj[cartao.id] += val1;
-            if (
-              cartao.moeda === "BRL" &&
-              estado.mes &&
-              String(ab.vencimento || "").slice(0, 7) === estado.mes &&
-              (p.fatura_competencia === ab.competencia || !ab.fechamento || p.data <= ab.fechamento)
-            ) {
+            if (cartao.moeda === "BRL") {
               totalCartoesMesPend += val1;
             }
           }
@@ -929,14 +927,14 @@
       document.getElementById("listaContasFora").innerHTML = fora.map(function (c) { return linhaContaHtml(c, contasAdj); }).join("");
       atualizarBlocoForaSaldo();
 
-      // Cartões
+      // Cartões: apenas com fatura do mês corrente > 0
       var htmlCartoes = "";
       (estado.cartoes || []).forEach(function (c) {
         var adjF = cartoesFaturaAdj[c.id] || 0;
         var adjL = cartoesLimiteAdj[c.id] || 0;
-        var ab = c.fatura_aberta || {};
-        var fc = c.fatura_fechada || {};
-        var totalAberta = (ab.total || 0) + adjF;
+        var fm = c.fatura_mes || c.fatura_aberta || {};
+        var totalMes = (fm.total || 0) + adjF;
+        if (totalMes <= 0) return;
         var disp = (c.disponivel || 0) - adjL;
         var pct = c.limite > 0 ? Math.max(0, Math.min(100, ((c.limite - disp) / c.limite) * 100)) : 0;
         htmlCartoes +=
@@ -944,18 +942,15 @@
             '<div class="row" style="padding:0;border:none">' +
               '<div class="row-main">' +
                 '<div class="row-title">' + esc(c.nome) + "</div>" +
-                '<div class="row-sub">Aberta · vence ' + fmtDataCurta(ab.vencimento) + "</div>" +
+                '<div class="row-sub">' + esc(fm.status || "Fatura do mês") + " · vence " + fmtDataCurta(fm.vencimento) + "</div>" +
               "</div>" +
-              '<div class="val val-exp">' + fmtMoeda(totalAberta, c.moeda) + "</div>" +
+              '<div class="val val-exp">' + fmtMoeda(totalMes, c.moeda) + "</div>" +
             "</div>" +
             (c.limite > 0 ? '<div class="bar"><div class="bar-fill" style="width:' + pct.toFixed(1) + '%"></div></div>' : "") +
-            '<div class="row-sub" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
-              "<span>Disp.: " + fmtMoeda(disp, c.moeda) + "</span>" +
-              "<span>Fechada (" + fmtDataCurta(fc.vencimento) + "): " + fmtMoeda(fc.total || 0, c.moeda) + " · " + esc(fc.status || "") + "</span>" +
-            "</div>" +
+            '<div class="row-sub">Disp.: ' + fmtMoeda(disp, c.moeda) + "</div>" +
           "</div>";
       });
-      document.getElementById("listaCartoes").innerHTML = htmlCartoes || '<div class="row-sub">Nenhum cartão ativo.</div>';
+      document.getElementById("listaCartoes").innerHTML = htmlCartoes || '<div class="row-sub">Nenhum cartão com fatura neste mês.</div>';
 
       // Pendentes na aba Recentes
       var secP = document.getElementById("secPendentes");

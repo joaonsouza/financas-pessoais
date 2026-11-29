@@ -66,7 +66,8 @@ def test_exportar_estado_contem_saldos_brl_usd_cartoes_categorias_e_ultimos_30(s
     assert len(dados["cartoes"]) == 1
     c_json = dados["cartoes"][0]
     assert c_json["id"] == cartao.id and c_json["limite"] == 500_000
-    assert "fatura_aberta" in c_json and "fatura_fechada" in c_json
+    assert "fatura_mes" in c_json and "fatura_aberta" in c_json and "fatura_fechada" in c_json
+    assert c_json["fatura_mes"]["vencimento"].startswith("2026-10")
     assert len(c_json["faturas_opcoes"]) == 4
 
     assert any(c["id"] == cat_d.id for c in dados["categorias"]["despesa"])
