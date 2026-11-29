@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Finanças Mobile</title>
+  <style>
+    :root {
+      --bg: #F5F5F7;
+      --card: #FFFFFF;
+      --ink: #0F172A;
+      --muted: #64748B;
+      --line: #E2E8F0;
+      --primary: #1E40AF;
+      --primary-strong: #1E3A8A;
+      --primary-soft: #DBEAFE;
+      --income: #059669;
+      --expense: #DC2626;
+      --warning: #B45309;
+      --warning-bg: rgba(180, 83, 9, 0.12);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0B1120;
+        --card: #151E32;
+        --ink: #F1F5F9;
+        --muted: #94A3B8;
+        --line: rgba(255, 255, 255, 0.08);
+        --primary: #3B82F6;
+        --primary-strong: #2563EB;
+        --primary-soft: rgba(59, 130, 246, 0.18);
+        --income: #34D399;
+        --expense: #F87171;
+        --warning: #FBBF24;
+        --warning-bg: rgba(251, 191, 36, 0.14);
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "IBM Plex Sans", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+      padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    }
+    .wrap { max-width: 480px; margin: 0 auto; padding: 14px 14px 20px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 14px;
+    }
+    .topbar h1 { font-size: 20px; font-weight: 700; margin: 0; }
+    .stamp { font-size: 12px; color: var(--muted); }
+    .icon-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-width: 44px; height: 44px; padding: 0 12px;
+      border-radius: 12px; border: 1px solid var(--line);
+      background: var(--card); color: var(--ink); font-size: 13px; font-weight: 600;
+      cursor: pointer;
+    }
+    .icon-btn:active { opacity: 0.75; }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 20px; padding: 16px; margin-bottom: 14px;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.04);
+    }
+    .hero {
+      background: linear-gradient(135deg, var(--primary-strong), var(--primary));
+      color: #FFFFFF; border: none;
+    }
+    .hero-label { font-size: 13px; opacity: 0.85; }
+    .hero-val { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 10px; }
+    .hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.18); font-size: 13px; }
+    .hero-sub { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 15px; margin-top: 2px; }
+    .pill-warn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--warning-bg); color: var(--warning);
+      padding: 6px 10px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      margin-bottom: 12px; width: 100%;
+    }
+    .sec-title { font-size: 14px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 10px; }
+    .row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 0; border-bottom: 1px solid var(--line);
+    }
+    .row:last-child { border-bottom: none; padding-bottom: 2px; }
+    .row-main { min-width: 0; flex: 1; }
+    .row-title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-sub { font-size: 12px; color: var(--muted); }
+    .val { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; }
+    .val-inc { color: var(--income); }
+    .val-exp { color: var(--expense); }
+    .dot { width: 10px; height: 10px; border-radius: 999px; flex-shrink: 0; }
+    .card-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .card-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .bar { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 8px 0 6px; }
+    .bar-fill { height: 100%; background: var(--primary); border-radius: 999px; }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: var(--bg); padding: 4px; border-radius: 14px; margin-bottom: 16px; }
+    .seg button {
+      height: 44px; border: none; border-radius: 11px; background: transparent;
+      color: var(--muted); font-size: 15px; font-weight: 700; cursor: pointer;
+    }
+    .seg button.active-exp { background: var(--expense); color: #FFF; }
+    .seg button.active-inc { background: var(--income); color: #FFF; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+    .input, .select {
+      width: 100%; height: 46px; border-radius: 12px; border: 1px solid var(--line);
+      background: var(--bg); color: var(--ink); padding: 0 12px; font-size: 16px;
+    }
+    .money-box {
+      display: flex; align-items: center; gap: 8px;
+      border-radius: 14px; border: 1px solid var(--line); background: var(--bg);
+      padding: 0 14px; height: 58px;
+    }
+    .money-prefix { font-size: 20px; font-weight: 700; color: var(--muted); }
+    .money-input {
+      border: none; background: transparent; color: var(--ink);
+      font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums;
+      width: 100%; outline: none;
+    }
+    .chips { display: flex; gap: 8px; margin-top: 8px; }
+    .chip {
+      height: 36px; padding: 0 12px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary {
+      width: 100%; height: 50px; border: none; border-radius: 14px;
+      background: var(--primary); color: #FFFFFF; font-size: 16px; font-weight: 700;
+      cursor: pointer; margin-top: 4px;
+    }
+    .btn-primary:disabled { opacity: 0.55; cursor: default; }
+    .btn-cancel {
+      height: 36px; padding: 0 10px; border-radius: 10px;
+      border: 1px solid var(--line); background: transparent; color: var(--expense);
+      font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+    }
+    .nav {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      background: var(--card); border-top: 1px solid var(--line);
+      padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+      display: flex; justify-content: space-around; z-index: 20;
+    }
+    .nav button {
+      flex: 1; max-width: 140px; height: 54px; border: none; background: transparent;
+      color: var(--muted); display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer;
+      border-radius: 12px;
+    }
+    .nav button.active { color: var(--primary); background: var(--primary-soft); }
+    .hidden { display: none !important; }
+    .msg {
+      padding: 12px 14px; border-radius: 12px; font-size: 14px; font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .msg-ok { background: rgba(5,150,105,0.14); color: var(--income); }
+    .msg-err { background: rgba(220,38,38,0.14); color: var(--expense); }
+    .loading { text-align: center; padding: 48px 16px; color: var(--muted); font-size: 15px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Finanças</h1>
+        <div id="stamp" class="stamp">Carregando…</div>
+      </div>
+      <button type="button" class="icon-btn" id="btnRefresh" onclick="carregar()" aria-label="Atualizar dados">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        Atualizar
+      </button>
+    </div>
+
+    <div id="avisoGlobal" class="msg hidden"></div>
+    <div id="carregando" class="loading">Carregando dados do Google Drive…</div>
+
+    <!-- ABA 1: INÍCIO -->
+    <main id="aba-inicio" class="hidden">
+      <div id="bannerFila" class="pill-warn hidden"></div>
+
+      <section class="card hero">
+        <div class="hero-label">Saldo líquido atual</div>
+        <div id="heroSaldo" class="hero-val">R$ 0,00</div>
+        <div class="hero-grid">
+          <div>
+            <div class="hero-label">Previsto no mês</div>
+            <div id="heroPrevisto" class="hero-sub">R$ 0,00</div>
+          </div>
+          <div>
+            <div class="hero-label">Cartões no mês</div>
+            <div id="heroCartoes" class="hero-sub">R$ 0,00</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="sec-title">Contas</h2>
+        <div id="listaContas"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="sec-title">Cartões e faturas</h2>
+        <div id="listaCartoes"></div>
+      </section>
+    </main>
+
+    <!-- ABA 2: LANÇAR -->
+    <main id="aba-lancar" class="hidden">
+      <section class="card">
+        <div class="seg">
+          <button type="button" id="btnTipoDesp" class="active-exp" onclick="mudarTipo('despesa')">Despesa</button>
+          <button type="button" id="btnTipoRec" onclick="mudarTipo('receita')">Receita</button>
+        </div>
+
+        <form id="formLancar" onsubmit="enviarLancamento(event)">
+          <div class="field">
+            <label for="inpValor">Valor</label>
+            <div class="money-box">
+              <span id="prefixoMoeda" class="money-prefix">R$</span>
+              <input id="inpValor" class="money-input" inputmode="numeric" placeholder="0,00" autocomplete="off" required>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="inpDesc">Descrição</label>
+            <input id="inpDesc" class="input" type="text" maxlength="160" placeholder="Ex.: Almoço, Mercado, Uber…" required>
+          </div>
+
+          <div class="field">
+            <label for="selConta">Conta ou cartão</label>
+            <select id="selConta" class="select" required onchange="atualizarPrefixoMoeda()"></select>
+          </div>
+
+          <div class="field">
+            <label for="selCat">Categoria (opcional)</label>
+            <select id="selCat" class="select"></select>
+          </div>
+
+          <div class="field">
+            <label for="inpData">Data</label>
+            <input id="inpData" class="input" type="date" required>
+            <div class="chips">
+              <button type="button" class="chip" onclick="definirData(0)">Hoje</button>
+              <button type="button" class="chip" onclick="definirData(-1)">Ontem</button>
+            </div>
+          </div>
+
+          <button type="submit" id="btnSalvar" class="btn-primary">Salvar lançamento</button>
+        </form>
+      </section>
+    </main>
+
+    <!-- ABA 3: RECENTES -->
+    <main id="aba-recentes" class="hidden">
+      <section id="secPendentes" class="card hidden">
+        <h2 class="sec-title">Na fila (aguardando PC)</h2>
+        <div id="listaPendentes"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="sec-title">Últimos lançamentos</h2>
+        <div id="listaRecentes"></div>
+      </section>
+    </main>
+  </div>
+
+  <nav class="nav" aria-label="Navegação">
+    <button type="button" id="nav-inicio" class="active" onclick="abrirAba('inicio')">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+      Início
+    </button>
+    <button type="button" id="nav-lancar" onclick="abrirAba('lancar')">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
+      Lançar
+    </button>
+    <button type="button" id="nav-recentes" onclick="abrirAba('recentes')">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
+      Recentes
+    </button>
+  </nav>
+
+  <script>
+    var estado = null;
+    var pendentes = [];
+    var abaAtual = "inicio";
+    var tipoAtual = "despesa";
+    var valorCentavos = 0;
+
+    function fmtMoeda(centavos, moeda) {
+      var neg = centavos < 0;
+      var abs = Math.abs(centavos || 0) / 100;
+      var num = abs.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      var sym = moeda === "USD" ? "US$" : "R$";
+      return (neg ? "-" : "") + sym + " " + num;
+    }
+
+    function fmtDataBR(iso) {
+      if (!iso || iso.length < 10) return "";
+      return iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
+    }
+
+    function fmtDataCurta(iso) {
+      if (!iso || iso.length < 10) return "";
+      return iso.slice(8, 10) + "/" + iso.slice(5, 7);
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
+    }
+
+    function mostrarAviso(texto, ehErro) {
+      var el = document.getElementById("avisoGlobal");
+      el.textContent = texto;
+      el.className = "msg " + (ehErro ? "msg-err" : "msg-ok");
+      if (!ehErro) {
+        setTimeout(function () { el.classList.add("hidden"); }, 4000);
+      }
+    }
+
+    function abrirAba(nome) {
+      abaAtual = nome;
+      ["inicio", "lancar", "recentes"].forEach(function (a) {
+        document.getElementById("aba-" + a).classList.toggle("hidden", a !== nome);
+        document.getElementById("nav-" + a).classList.toggle("active", a === nome);
+      });
+      if (nome === "lancar") {
+        setTimeout(function () { document.getElementById("inpValor").focus(); }, 60);
+      }
+    }
+
+    function definirData(offsetDias) {
+      var d = new Date();
+      d.setDate(d.getDate() + offsetDias);
+      var yyyy = d.getFullYear();
+      var mm = String(d.getMonth() + 1).padStart(2, "0");
+      var dd = String(d.getDate()).padStart(2, "0");
+      document.getElementById("inpData").value = yyyy + "-" + mm + "-" + dd;
+    }
+
+    function mudarTipo(tipo) {
+      tipoAtual = tipo;
+      document.getElementById("btnTipoDesp").className = tipo === "despesa" ? "active-exp" : "";
+      document.getElementById("btnTipoRec").className = tipo === "receita" ? "active-inc" : "";
+      popularSelects();
+    }
+
+    function atualizarPrefixoMoeda() {
+      var cid = Number(document.getElementById("selConta").value);
+      var moeda = "BRL";
+      if (estado) {
+        var c = (estado.contas || []).find(function (x) { return x.id === cid; }) ||
+                (estado.cartoes || []).find(function (x) { return x.id === cid; });
+        if (c && c.moeda) moeda = c.moeda;
+      }
+      document.getElementById("prefixoMoeda").textContent = moeda === "USD" ? "US$" : "R$";
+    }
+
+    function popularSelects() {
+      if (!estado) return;
+      var selConta = document.getElementById("selConta");
+      var prevConta = selConta.value;
+      var html = "";
+      var contas = estado.contas || [];
+      var cartoes = estado.cartoes || [];
+      if (tipoAtual === "despesa" && cartoes.length) {
+        html += '<optgroup label="Cartões de crédito">';
+        cartoes.forEach(function (c) {
+          html += '<option value="' + c.id + '">' + esc(c.nome) + (c.moeda === "USD" ? " (US$)" : "") + "</option>";
+        });
+        html += "</optgroup>";
+      }
+      if (contas.length) {
+        html += '<optgroup label="Contas">';
+        contas.forEach(function (c) {
+          html += '<option value="' + c.id + '">' + esc(c.nome) + (c.moeda === "USD" ? " (US$)" : "") + "</option>";
+        });
+        html += "</optgroup>";
+      }
+      selConta.innerHTML = html;
+      if (prevConta && selConta.querySelector('option[value="' + prevConta + '"]')) {
+        selConta.value = prevConta;
+      }
+      atualizarPrefixoMoeda();
+
+      var selCat = document.getElementById("selCat");
+      var cats = (estado.categorias && estado.categorias[tipoAtual]) || [];
+      var chtml = '<option value="">Sem categoria</option>';
+      cats.forEach(function (c) {
+        chtml += '<option value="' + c.id + '">' + esc(c.nome) + "</option>";
+      });
+      selCat.innerHTML = chtml;
+    }
+
+    function renderizar() {
+      if (!estado) return;
+      document.getElementById("carregando").classList.add("hidden");
+      abrirAba(abaAtual);
+
+      // Carimbo de atualização
+      var g = estado.gerado_em || "";
+      document.getElementById("stamp").textContent = g
+        ? "Atualizado em " + fmtDataCurta(g) + " às " + g.slice(11, 16)
+        : "Sincronizado";
+
+      // Mapas para prévia em tempo real com pendentes da fila
+      var contasAdj = {};
+      var cartoesAdj = {};
+      var deltaLiquido = 0;
+      var contaPorId = {};
+      (estado.contas || []).forEach(function (c) { contaPorId[c.id] = c; contasAdj[c.id] = 0; });
+      (estado.cartoes || []).forEach(function (c) { cartoesAdj[c.id] = 0; });
+
+      pendentes.forEach(function (p) {
+        var delta = p.tipo === "receita" ? p.valor : -p.valor;
+        if (contaPorId[p.conta_id]) {
+          contasAdj[p.conta_id] += delta;
+          if (contaPorId[p.conta_id].entra_saldo_liquido && contaPorId[p.conta_id].moeda === "BRL") {
+            deltaLiquido += delta;
+          }
+        } else if (cartoesAdj[p.conta_id] !== undefined) {
+          cartoesAdj[p.conta_id] += p.valor;
+        }
+      });
+
+      var banner = document.getElementById("bannerFila");
+      if (pendentes.length) {
+        banner.textContent = pendentes.length + " lançamento(s) na fila aguardando o PC sincronizar (já refletidos abaixo).";
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
+
+      var rm = estado.resumo_mes || {};
+      document.getElementById("heroSaldo").textContent = fmtMoeda((rm.saldo_liquido_atual || 0) + deltaLiquido, "BRL");
+      document.getElementById("heroPrevisto").textContent = fmtMoeda((rm.saldo_liquido_previsto || 0) + deltaLiquido, "BRL");
+      var totalCartoesPend = Object.keys(cartoesAdj).reduce(function (acc, k) { return acc + cartoesAdj[k]; }, 0);
+      document.getElementById("heroCartoes").textContent = fmtMoeda((rm.total_cartoes_mes || 0) + totalCartoesPend, "BRL");
+
+      // Contas
+      var htmlContas = "";
+      (estado.contas || []).forEach(function (c) {
+        var saldo = c.saldo_atual + (contasAdj[c.id] || 0);
+        var cls = saldo < 0 ? "val val-exp" : "val";
+        var extra = c.moeda === "USD" && c.saldo_atual_brl !== undefined
+          ? " · ≈ " + fmtMoeda(c.saldo_atual_brl, "BRL")
+          : (!c.entra_saldo_liquido ? " · fora do líquido" : "");
+        htmlContas +=
+          '<div class="row">' +
+            '<span class="dot" style="background:' + esc(c.cor || "#1E40AF") + '"></span>' +
+            '<div class="row-main">' +
+              '<div class="row-title">' + esc(c.nome) + "</div>" +
+              '<div class="row-sub">' + esc(c.tipo === "investimento" ? "Investimento" : "Conta corrente") + esc(extra) + "</div>" +
+            "</div>" +
+            '<div class="' + cls + '">' + fmtMoeda(saldo, c.moeda) + "</div>" +
+          "</div>";
+      });
+      document.getElementById("listaContas").innerHTML = htmlContas || '<div class="row-sub">Nenhuma conta ativa.</div>';
+
+      // Cartões
+      var htmlCartoes = "";
+      (estado.cartoes || []).forEach(function (c) {
+        var adj = cartoesAdj[c.id] || 0;
+        var ab = c.fatura_aberta || {};
+        var fc = c.fatura_fechada || {};
+        var totalAberta = (ab.total || 0) + adj;
+        var disp = (c.disponivel || 0) - adj;
+        var pct = c.limite > 0 ? Math.max(0, Math.min(100, ((c.limite - disp) / c.limite) * 100)) : 0;
+        htmlCartoes +=
+          '<div class="card-item">' +
+            '<div class="row" style="padding:0;border:none">' +
+              '<div class="row-main">' +
+                '<div class="row-title">' + esc(c.nome) + "</div>" +
+                '<div class="row-sub">Aberta · vence ' + fmtDataCurta(ab.vencimento) + "</div>" +
+              "</div>" +
+              '<div class="val val-exp">' + fmtMoeda(totalAberta, c.moeda) + "</div>" +
+            "</div>" +
+            (c.limite > 0 ? '<div class="bar"><div class="bar-fill" style="width:' + pct.toFixed(1) + '%"></div></div>' : "") +
+            '<div class="row-sub" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
+              "<span>Disp.: " + fmtMoeda(disp, c.moeda) + "</span>" +
+              "<span>Fechada (" + fmtDataCurta(fc.vencimento) + "): " + fmtMoeda(fc.total || 0, c.moeda) + " · " + esc(fc.status || "") + "</span>" +
+            "</div>" +
+          "</div>";
+      });
+      document.getElementById("listaCartoes").innerHTML = htmlCartoes || '<div class="row-sub">Nenhum cartão ativo.</div>';
+
+      // Pendentes na aba Recentes
+      var secP = document.getElementById("secPendentes");
+      if (pendentes.length) {
+        secP.classList.remove("hidden");
+        var nomesConta = {};
+        (estado.contas || []).forEach(function (c) { nomesConta[c.id] = { nome: c.nome, moeda: c.moeda }; });
+        (estado.cartoes || []).forEach(function (c) { nomesConta[c.id] = { nome: c.nome, moeda: c.moeda }; });
+        var htmlP = "";
+        pendentes.forEach(function (p) {
+          var info = nomesConta[p.conta_id] || { nome: "Conta #" + p.conta_id, moeda: "BRL" };
+          var sinal = p.tipo === "receita" ? p.valor : -p.valor;
+          htmlP +=
+            '<div class="row">' +
+              '<div class="row-main">' +
+                '<div class="row-title">' + esc(p.descricao) + "</div>" +
+                '<div class="row-sub">' + fmtDataBR(p.data) + " · " + esc(info.nome) + "</div>" +
+              "</div>" +
+              '<div class="val ' + (sinal >= 0 ? "val-inc" : "val-exp") + '">' + fmtMoeda(sinal, info.moeda) + "</div>" +
+              '<button type="button" class="btn-cancel" onclick="cancelarItem(\'' + esc(p.id) + '\')">Cancelar</button>' +
+            "</div>";
+        });
+        document.getElementById("listaPendentes").innerHTML = htmlP;
+      } else {
+        secP.classList.add("hidden");
+      }
+
+      // Últimos lançamentos
+      var htmlR = "";
+      (estado.ultimos_lancamentos || []).forEach(function (l) {
+        var cls = l.valor >= 0 ? "val val-inc" : "val val-exp";
+        htmlR +=
+          '<div class="row">' +
+            '<div class="row-main">' +
+              '<div class="row-title">' + esc(l.descricao) + "</div>" +
+              '<div class="row-sub">' + fmtDataBR(l.data) + " · " + esc(l.conta_nome) + (l.categoria_nome ? " · " + esc(l.categoria_nome) : "") + "</div>" +
+            "</div>" +
+            '<div class="' + cls + '">' + fmtMoeda(l.valor, l.moeda || "BRL") + "</div>" +
+          "</div>";
+      });
+      document.getElementById("listaRecentes").innerHTML = htmlR || '<div class="row-sub">Nenhum lançamento ainda.</div>';
+
+      popularSelects();
+    }
+
+    function carregar() {
+      var btn = document.getElementById("btnRefresh");
+      btn.disabled = true;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          btn.disabled = false;
+          estado = res.estado;
+          pendentes = res.pendentes || [];
+          renderizar();
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          document.getElementById("carregando").classList.add("hidden");
+          mostrarAviso((err && err.message) || "Não foi possível carregar os dados.", true);
+        })
+        .obterDados();
+    }
+
+    function enviarLancamento(ev) {
+      ev.preventDefault();
+      if (valorCentavos <= 0) {
+        mostrarAviso("Informe um valor maior que zero.", true);
+        return;
+      }
+      var btn = document.getElementById("btnSalvar");
+      btn.disabled = true;
+      btn.textContent = "Salvando…";
+      var catVal = document.getElementById("selCat").value;
+      var payload = {
+        tipo: tipoAtual,
+        conta_id: Number(document.getElementById("selConta").value),
+        valor: valorCentavos,
+        descricao: document.getElementById("inpDesc").value.trim(),
+        categoria_id: catVal ? Number(catVal) : null,
+        data: document.getElementById("inpData").value
+      };
+      google.script.run
+        .withSuccessHandler(function (criado) {
+          btn.disabled = false;
+          btn.textContent = "Salvar lançamento";
+          pendentes.unshift(criado);
+          valorCentavos = 0;
+          document.getElementById("inpValor").value = "";
+          document.getElementById("inpDesc").value = "";
+          renderizar();
+          mostrarAviso("Lançamento salvo na fila (será importado quando o PC abrir o app).", false);
+          abrirAba("inicio");
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.textContent = "Salvar lançamento";
+          mostrarAviso((err && err.message) || "Erro ao salvar lançamento.", true);
+        })
+        .lancar(payload);
+    }
+
+    function cancelarItem(id) {
+      if (!confirm("Cancelar este lançamento pendente?")) return;
+      google.script.run
+        .withSuccessHandler(function () {
+          pendentes = pendentes.filter(function (p) { return p.id !== id; });
+          renderizar();
+          mostrarAviso("Lançamento pendente cancelado.", false);
+        })
+        .withFailureHandler(function (err) {
+          mostrarAviso((err && err.message) || "Não foi possível cancelar.", true);
+        })
+        .cancelarPendente(id);
+    }
+
+    // Máscara de centavos no campo Valor
+    document.getElementById("inpValor").addEventListener("input", function (ev) {
+      var digitos = ev.target.value.replace(/\D/g, "");
+      if (!digitos) {
+        valorCentavos = 0;
+        ev.target.value = "";
+        return;
+      }
+      valorCentavos = parseInt(digitos, 10);
+      ev.target.value = (valorCentavos / 100).toLocaleString("pt-BR", {
+        minimumFractionDigits: 2, maximumFractionDigits: 2
+      });
+    });
+
+    definirData(0);
+    carregar();
+  </script>
+</body>
+</html>
