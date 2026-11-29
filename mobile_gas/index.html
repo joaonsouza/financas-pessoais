@@ -408,9 +408,11 @@
       var contasAdj = {};
       var cartoesAdj = {};
       var deltaLiquido = 0;
+      var totalCartoesMesPend = 0;
       var contaPorId = {};
+      var cartaoPorId = {};
       (estado.contas || []).forEach(function (c) { contaPorId[c.id] = c; contasAdj[c.id] = 0; });
-      (estado.cartoes || []).forEach(function (c) { cartoesAdj[c.id] = 0; });
+      (estado.cartoes || []).forEach(function (c) { cartaoPorId[c.id] = c; cartoesAdj[c.id] = 0; });
 
       pendentes.forEach(function (p) {
         var delta = p.tipo === "receita" ? p.valor : -p.valor;
@@ -419,8 +421,18 @@
           if (contaPorId[p.conta_id].entra_saldo_liquido && contaPorId[p.conta_id].moeda === "BRL") {
             deltaLiquido += delta;
           }
-        } else if (cartoesAdj[p.conta_id] !== undefined) {
+        } else if (cartaoPorId[p.conta_id]) {
           cartoesAdj[p.conta_id] += p.valor;
+          var cartao = cartaoPorId[p.conta_id];
+          var ab = cartao.fatura_aberta || {};
+          if (
+            cartao.moeda === "BRL" &&
+            estado.mes &&
+            String(ab.vencimento || "").slice(0, 7) === estado.mes &&
+            (!ab.fechamento || p.data <= ab.fechamento)
+          ) {
+            totalCartoesMesPend += p.valor;
+          }
         }
       });
 
@@ -435,15 +447,14 @@
       var rm = estado.resumo_mes || {};
       document.getElementById("heroSaldo").textContent = fmtMoeda((rm.saldo_liquido_atual || 0) + deltaLiquido, "BRL");
       document.getElementById("heroPrevisto").textContent = fmtMoeda((rm.saldo_liquido_previsto || 0) + deltaLiquido, "BRL");
-      var totalCartoesPend = Object.keys(cartoesAdj).reduce(function (acc, k) { return acc + cartoesAdj[k]; }, 0);
-      document.getElementById("heroCartoes").textContent = fmtMoeda((rm.total_cartoes_mes || 0) + totalCartoesPend, "BRL");
+      document.getElementById("heroCartoes").textContent = fmtMoeda((rm.total_cartoes_mes || 0) + totalCartoesMesPend, "BRL");
 
       // Contas
       var htmlContas = "";
       (estado.contas || []).forEach(function (c) {
         var saldo = c.saldo_atual + (contasAdj[c.id] || 0);
         var cls = saldo < 0 ? "val val-exp" : "val";
-        var extra = c.moeda === "USD" && c.saldo_atual_brl !== undefined
+        var extra = c.moeda === "USD" && c.saldo_atual_brl != null
           ? " · ≈ " + fmtMoeda(c.saldo_atual_brl, "BRL")
           : (!c.entra_saldo_liquido ? " · fora do líquido" : "");
         htmlContas +=
@@ -503,7 +514,7 @@
                 '<div class="row-sub">' + fmtDataBR(p.data) + " · " + esc(info.nome) + "</div>" +
               "</div>" +
               '<div class="val ' + (sinal >= 0 ? "val-inc" : "val-exp") + '">' + fmtMoeda(sinal, info.moeda) + "</div>" +
-              '<button type="button" class="btn-cancel" onclick="cancelarItem(\'' + esc(p.id) + '\')">Cancelar</button>' +
+              '<button type="button" class="btn-cancel" data-cancel-id="' + esc(p.id) + '">Cancelar</button>' +
             "</div>";
         });
         document.getElementById("listaPendentes").innerHTML = htmlP;
@@ -586,6 +597,7 @@
     }
 
     function cancelarItem(id) {
+      if (!id) return;
       if (!confirm("Cancelar este lançamento pendente?")) return;
       google.script.run
         .withSuccessHandler(function () {
@@ -598,6 +610,12 @@
         })
         .cancelarPendente(id);
     }
+
+    document.getElementById("listaPendentes").addEventListener("click", function (ev) {
+      var btn = ev.target.closest("[data-cancel-id]");
+      if (!btn) return;
+      cancelarItem(btn.getAttribute("data-cancel-id"));
+    });
 
     // Máscara de centavos no campo Valor
     document.getElementById("inpValor").addEventListener("input", function (ev) {

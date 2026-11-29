@@ -107,7 +107,16 @@ function obterDados() {
     if (nome.indexOf("pendente_") !== 0 || nome.slice(-5) !== ".json") continue;
     try {
       var item = JSON.parse(arq.getBlob().getDataAsString("UTF-8"));
-      if (item && item.id && !processados[item.id]) {
+      if (
+        item &&
+        typeof item === "object" &&
+        UUID_RE.test(String(item.id || "")) &&
+        (item.tipo === "despesa" || item.tipo === "receita") &&
+        Number.isInteger(item.conta_id) && item.conta_id > 0 &&
+        Number.isInteger(item.valor) && item.valor > 0 &&
+        DATA_RE.test(String(item.data || "")) &&
+        !processados[item.id]
+      ) {
         pendentes.push(item);
       }
     } catch (e) {

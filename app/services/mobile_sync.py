@@ -72,7 +72,7 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
             "moeda": sc.moeda,
             "entra_saldo_liquido": sc.entra_saldo_liquido,
             "saldo_atual": sc.atual_moeda if sc.moeda != "BRL" else sc.atual,
-            "saldo_atual_brl": sc.atual,
+            "saldo_atual_brl": None if sc.sem_cotacao else sc.atual,
             "saldo_previsto": sc.previsto_mes,
         }
         for sc in saldos

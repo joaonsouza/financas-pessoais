@@ -59,9 +59,9 @@ def test_exportar_estado_contem_saldos_brl_usd_cartoes_categorias_e_ultimos_30(s
     por_nome = {c["nome"]: c for c in dados["contas"]}
     assert por_nome["Itaú"]["entra_saldo_liquido"] is True and por_nome["Itaú"]["moeda"] == "BRL"
     assert por_nome["Reserva"]["entra_saldo_liquido"] is False
-    # USD: saldo_atual em centavos nativos USD (250.00 - 50.00 = 200.00 -> 20000), nunca BRL sob rótulo USD
+    # USD sem cotação: saldo_atual em centavos nativos USD (20000) e saldo_atual_brl None (nunca R$ 0,00 falso)
     assert por_nome["Nomad"]["moeda"] == "USD" and por_nome["Nomad"]["saldo_atual"] == 20_000
-    assert "saldo_atual_brl" in por_nome["Nomad"]
+    assert por_nome["Nomad"]["saldo_atual_brl"] is None
 
     assert len(dados["cartoes"]) == 1
     c_json = dados["cartoes"][0]
