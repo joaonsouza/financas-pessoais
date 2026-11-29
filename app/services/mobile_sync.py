@@ -3,7 +3,7 @@
 Regra de escritor único:
 - `estado.json` é escrito apenas pelo PC (atômico via `.tmp` + `os.replace`).
 - `fila/pendente_<uuid>.json` é criado pelo celular (1 arquivo imutável por lançamento);
-  o PC importa como `origem="manual"` (`efetivado=True`), guarda o UUID em `config["mobile_ids_importados"]`,
+  o PC importa via `registrar_entrada`, guarda o UUID em `config["mobile_ids_importados"]`,
   apaga o arquivo e reexporta `estado.json`.
 """
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 from datetime import date, datetime
 from pathlib import Path
@@ -18,12 +19,14 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.periodo import competencia_de
-from app.models import Categoria, Conta, Lancamento, get_config, set_config
+from app.core import relogio
+from app.core.periodo import competencia_de, somar_meses
+from app.models import Caixinha, Categoria, Conta, Lancamento, Meta, get_config, set_config
 from app.services.backup import PASTA_BACKUP_PADRAO
+from app.services.caixinhas import marcar_caixinha
 from app.services.categorizar_ia import categorias_usaveis, rotulo_categoria
-from app.services.faturas import cartoes_ativos, fatura_do_mes, resumo_cartao
-from app.services.lancamentos import criar_lancamento
+from app.services.entrada_rapida import NovaEntrada, REPETICOES, registrar_entrada
+from app.services.faturas import cartoes_ativos, datas_fatura, fatura_do_mes, resumo_cartao
 from app.services.resumo_mes import totais_mes
 from app.services.saldos import saldo_liquido, saldos_contas
 
@@ -38,10 +41,14 @@ VERSAO_ESTADO = 1
 MAX_ULTIMOS_LANCAMENTOS = 30
 MAX_IDS_BANCO = 1000
 MAX_IDS_ESTADO = 500
+MAX_PARCELAS = 120
+
+_RE_DATA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_RE_COMPETENCIA = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
 def pasta_mobile(s: Session) -> Path:
-    return Path(get_config(s, CHAVE_PASTA_MOBILE, str(PASTA_MOBILE_PADRAO)))
+    return Path(get_config(s, CHAVE_PASTA_MOBILE) or str(PASTA_MOBILE_PADRAO))
 
 
 def _ids_importados(s: Session) -> list[str]:
@@ -53,6 +60,16 @@ def _registrar_id_importado(s: Session, uid: str) -> None:
     if uid not in ids:
         ids.append(uid)
         set_config(s, CHAVE_IDS_IMPORTADOS, ids[-MAX_IDS_BANCO:])
+
+
+def _opcoes_fatura_cartao(cartao: Conta, hoje: date) -> list[dict]:
+    if not (cartao.dia_fechamento and cartao.dia_vencimento):
+        return []
+    base = competencia_de(hoje)
+    return [
+        {"competencia": comp, "rotulo": f"Vence {datas_fatura(cartao, comp)[1]:%d/%m/%Y}"}
+        for comp in (somar_meses(base, i) for i in range(4))
+    ]
 
 
 def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
@@ -100,6 +117,7 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
                 "vencimento": r["fechada"]["vencimento"].isoformat(),
                 "status": r["fechada"]["status"],
             },
+            "faturas_opcoes": _opcoes_fatura_cartao(c, hoje),
         })
 
     todas_cats = {c.id: c for c in s.scalars(select(Categoria))}
@@ -110,6 +128,25 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
         ]
         for tipo in ("despesa", "receita")
     }
+
+    caixinhas_json = [
+        {"id": cx.id, "nome": cx.nome, "conta_id": cx.conta_id, "conta_nome": conta_nome}
+        for cx, conta_nome in s.execute(
+            select(Caixinha, Conta.nome)
+            .join(Conta, Conta.id == Caixinha.conta_id)
+            .where(Caixinha.ativa)
+            .order_by(Conta.nome, Caixinha.nome)
+        )
+    ]
+
+    objetivos_json = [
+        {"id": m.id, "nome": m.nome}
+        for m in s.scalars(
+            select(Meta)
+            .where(Meta.ativa, Meta.tipo != "economia_mensal")
+            .order_by(Meta.nome)
+        )
+    ]
 
     contas_map = {c.id: c for c in s.scalars(select(Conta))}
     ultimos_rows = list(s.scalars(
@@ -151,6 +188,8 @@ def construir_estado(s: Session, agora: datetime, hoje: date) -> dict:
         "contas": contas_json,
         "cartoes": cartoes_json,
         "categorias": cats_json,
+        "caixinhas": caixinhas_json,
+        "objetivos": objetivos_json,
         "ultimos_lancamentos": ultimos_json,
         "ids_processados": _ids_importados(s)[-MAX_IDS_ESTADO:],
     }
@@ -181,44 +220,176 @@ def _mover_para_erros(arquivo: Path, pasta: Path) -> None:
     shutil.move(str(arquivo), str(destino))
 
 
-def _validar_payload(s: Session, dados: object) -> tuple[str, Conta, date, str, int, str, int | None]:
+def _parse_data_iso(raw: object, nome: str) -> date:
+    texto = str(raw or "").strip()
+    if not _RE_DATA.fullmatch(texto):
+        raise ValueError(f"{nome} inválida")
+    try:
+        return date.fromisoformat(texto)
+    except ValueError as exc:
+        raise ValueError(f"{nome} inválida") from exc
+
+
+def _validar_payload(s: Session, dados: object) -> tuple[str, NovaEntrada, int | None]:
     if not isinstance(dados, dict):
         raise ValueError("payload não é um objeto JSON")
     uid = str(dados.get("id") or "").strip()
     if not uid:
         raise ValueError("id ausente")
-    tipo = dados.get("tipo")
-    if tipo not in ("despesa", "receita"):
-        raise ValueError(f"tipo inválido: {tipo!r}")
+
+    tipo_raw = dados.get("tipo")
+    if tipo_raw not in ("despesa", "receita", "transferencia", "cartao"):
+        raise ValueError(f"tipo inválido: {tipo_raw!r}")
+
     conta_id = dados.get("conta_id")
     if type(conta_id) is not int:
         raise ValueError("conta_id inválido")
     conta = s.get(Conta, conta_id)
     if conta is None or not conta.ativa:
         raise ValueError(f"conta {conta_id} inexistente ou inativa")
-    if conta.tipo == "cartao" and tipo != "despesa":
-        raise ValueError("no cartão só é possível lançar despesa")
+
+    if conta.tipo == "cartao":
+        if tipo_raw not in ("despesa", "cartao"):
+            raise ValueError("no cartão só é possível lançar despesa")
+        tipo_entrada = "cartao"
+    else:
+        if tipo_raw == "cartao":
+            raise ValueError("conta escolhida não é cartão de crédito")
+        tipo_entrada = tipo_raw
+
+    conta_destino_id: int | None = None
+    if tipo_entrada == "transferencia":
+        dest_raw = dados.get("conta_destino_id")
+        if type(dest_raw) is not int:
+            raise ValueError("conta_destino_id inválido")
+        destino = s.get(Conta, dest_raw)
+        if destino is None or not destino.ativa or destino.tipo == "cartao":
+            raise ValueError("conta de destino inexistente ou inválida")
+        conta_destino_id = destino.id
+
     valor = dados.get("valor")
     if type(valor) is not int or valor <= 0:
         raise ValueError("valor deve ser inteiro positivo em centavos")
-    descricao = str(dados.get("descricao") or "").strip()
-    if not descricao:
+
+    descricao = str(dados.get("descricao") or "").strip()[:160]
+    if tipo_entrada != "transferencia" and not descricao:
         raise ValueError("descrição vazia")
-    try:
-        dt = date.fromisoformat(str(dados.get("data") or "")[:10])
-    except ValueError as exc:
-        raise ValueError("data inválida") from exc
-    cat_raw = dados.get("categoria_id")
+
+    dt = _parse_data_iso(dados.get("data"), "data")
+
     cat_id: int | None = None
-    if type(cat_raw) is int:
-        cat = s.get(Categoria, cat_raw)
-        if cat is not None and cat.ativa and cat.tipo == tipo:
-            cat_id = cat.id
-    return uid, conta, dt, descricao, valor, tipo, cat_id
+    if tipo_entrada != "transferencia":
+        cat_raw = dados.get("categoria_id")
+        if type(cat_raw) is int:
+            cat = s.get(Categoria, cat_raw)
+            tipo_cat = "receita" if tipo_entrada == "receita" else "despesa"
+            if cat is not None and cat.ativa and cat.tipo == tipo_cat:
+                cat_id = cat.id
+
+    efetivado_raw = dados.get("efetivado", True)
+    if not isinstance(efetivado_raw, bool):
+        raise ValueError("efetivado inválido")
+    efetivado = efetivado_raw
+
+    ignorar_raw = dados.get("ignorar", False)
+    if not isinstance(ignorar_raw, bool):
+        raise ValueError("ignorar inválido")
+    ignorar = ignorar_raw
+
+    repetir = dados.get("repetir") or "nao"
+    if repetir not in REPETICOES:
+        raise ValueError(f"opção de repetição inválida: {repetir!r}")
+
+    parcelas_raw = dados.get("parcelas", 1)
+    if type(parcelas_raw) is not int or parcelas_raw < 1 or parcelas_raw > MAX_PARCELAS:
+        raise ValueError("parcelas inválido")
+    parcelas = parcelas_raw
+
+    intervalo_raw = dados.get("intervalo", 1)
+    if type(intervalo_raw) is not int or not 1 <= intervalo_raw <= 120:
+        raise ValueError("intervalo inválido")
+    intervalo = intervalo_raw
+
+    unidade = dados.get("unidade") or "mes"
+    if unidade not in ("mes", "semana", "ano"):
+        raise ValueError("unidade inválida")
+
+    dias_raw = dados.get("dias_semana") or []
+    if not isinstance(dias_raw, list) or any(type(d) is not int or d not in range(7) for d in dias_raw):
+        raise ValueError("dias_semana inválido")
+    dias_semana = sorted(set(dias_raw))
+
+    fim_data: date | None = None
+    if dados.get("fim_data"):
+        fim_data = _parse_data_iso(dados.get("fim_data"), "fim_data")
+
+    fim_vezes: int | None = None
+    if dados.get("fim_vezes") is not None and dados.get("fim_vezes") != "":
+        fv = dados.get("fim_vezes")
+        if type(fv) is not int or fv < 1 or fv > MAX_PARCELAS:
+            raise ValueError("fim_vezes inválido")
+        fim_vezes = fv
+
+    fatura_comp: str | None = None
+    if tipo_entrada == "cartao" and dados.get("fatura_competencia"):
+        fc = str(dados.get("fatura_competencia")).strip()
+        if not _RE_COMPETENCIA.fullmatch(fc):
+            raise ValueError("fatura_competencia inválida")
+        fatura_comp = fc
+
+    tags_raw = dados.get("tags") or []
+    if isinstance(tags_raw, str):
+        tags = [t.strip() for t in tags_raw.split(",") if t.strip()][:10]
+    elif isinstance(tags_raw, list) and all(isinstance(t, str) for t in tags_raw):
+        tags = [t.strip() for t in tags_raw if t.strip()][:10]
+    else:
+        raise ValueError("tags inválidas")
+
+    obs_raw = dados.get("observacao")
+    observacao = str(obs_raw).strip()[:500] if obs_raw else None
+
+    caixinha_id: int | None = None
+    cx_raw = dados.get("caixinha_id")
+    if tipo_entrada != "cartao" and type(cx_raw) is int:
+        cx = s.get(Caixinha, cx_raw)
+        if cx is not None and cx.ativa and cx.conta_id in (conta.id, conta_destino_id):
+            caixinha_id = cx.id
+
+    meta_id: int | None = None
+    meta_raw = dados.get("meta_id")
+    if tipo_entrada != "cartao" and type(meta_raw) is int:
+        meta = s.get(Meta, meta_raw)
+        if meta is not None and meta.ativa and meta.tipo != "economia_mensal":
+            meta_id = meta.id
+
+    entrada = NovaEntrada(
+        tipo=tipo_entrada,
+        valor=valor,
+        descricao=descricao,
+        data=dt,
+        conta_id=conta.id,
+        conta_destino_id=conta_destino_id,
+        categoria_id=cat_id,
+        tags=tags,
+        efetivado=efetivado,
+        repetir=repetir,
+        parcelas=parcelas,
+        observacao=observacao,
+        ignorar=ignorar,
+        fatura_competencia=fatura_comp,
+        meta_id=meta_id,
+        caixinha_id=caixinha_id,
+        intervalo=intervalo,
+        unidade=unidade,
+        dias_semana=dias_semana,
+        fim_data=fim_data,
+        fim_vezes=fim_vezes,
+    )
+    return uid, entrada, caixinha_id
 
 
-def importar_fila(s: Session, pasta: Path, *, commitar: bool = False) -> dict:
-    """Consome `fila/pendente_*.json`, grava como `manual`/`efetivado` e apaga após gravar.
+def importar_fila(s: Session, pasta: Path, *, commitar: bool = False, hoje: date | None = None) -> dict:
+    """Consome `fila/pendente_*.json`, grava via `registrar_entrada` e apaga após gravar.
     Arquivos inválidos vão para `erros/` sem travar os demais.
     `config["erro_mobile_sync"]` só é limpo quando há lote não vazio processado sem erros."""
     fila = pasta / "fila"
@@ -229,6 +400,7 @@ def importar_fila(s: Session, pasta: Path, *, commitar: bool = False) -> dict:
     if not arquivos:
         return {"importados": 0, "duplicados": 0, "erros": 0}
 
+    data_ref = hoje or relogio.hoje()
     ja_importados = set(_ids_importados(s))
     importados = duplicados = erros = 0
     ultimo_erro: str | None = None
@@ -251,11 +423,10 @@ def importar_fila(s: Session, pasta: Path, *, commitar: bool = False) -> dict:
 
         try:
             with s.begin_nested():
-                uid, conta, dt, descricao, valor, tipo, cat_id = _validar_payload(s, dados)
-                criar_lancamento(
-                    s, conta=conta, data=dt, descricao=descricao, valor_abs=valor,
-                    tipo=tipo, categoria_id=cat_id, efetivado=True,
-                )
+                uid, entrada, caixinha_id = _validar_payload(s, dados)
+                criados = registrar_entrada(s, entrada, data_ref)
+                if caixinha_id:
+                    marcar_caixinha(s, criados, caixinha_id)
                 _registrar_id_importado(s, uid)
             if commitar:
                 s.commit()
@@ -287,6 +458,6 @@ def sincronizar_mobile(s: Session, pasta: Path, agora: datetime, hoje: date, *, 
         return {"ativo": False, "importados": 0, "duplicados": 0, "erros": 0}
     pasta.mkdir(parents=True, exist_ok=True)
     (pasta / "fila").mkdir(exist_ok=True)
-    res = importar_fila(s, pasta, commitar=commitar)
+    res = importar_fila(s, pasta, commitar=commitar, hoje=hoje)
     exportar_estado(s, pasta, agora, hoje)
     return {"ativo": True, **res}

@@ -5,7 +5,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 
 from app.importers.base import ResultadoLeitura, TransacaoBruta
-from app.models import Fatura, Lancamento, get_config, set_config
+from app.models import Caixinha, Fatura, Lancamento, Meta, Recorrencia, get_config, set_config
 from app.services.importacao import propor_importacao
 from app.services.mobile_sync import (
     CHAVE_ERRO_MOBILE,
@@ -67,9 +67,11 @@ def test_exportar_estado_contem_saldos_brl_usd_cartoes_categorias_e_ultimos_30(s
     c_json = dados["cartoes"][0]
     assert c_json["id"] == cartao.id and c_json["limite"] == 500_000
     assert "fatura_aberta" in c_json and "fatura_fechada" in c_json
+    assert len(c_json["faturas_opcoes"]) == 4
 
     assert any(c["id"] == cat_d.id for c in dados["categorias"]["despesa"])
     assert any(c["id"] == cat_r.id for c in dados["categorias"]["receita"])
+    assert "caixinhas" in dados and "objetivos" in dados
 
 
 def test_importar_fila_cria_despesa_conta_cartao_receita_idempotente_e_concilia_com_openfinance(session, tmp_path):
@@ -225,3 +227,87 @@ def test_rotina_segundo_plano_sincroniza_pula_demo_e_nao_levanta(app_teste, db, 
     assert main.sincronizar_mobile_em_segundo_plano(
         app_teste.state.fabrica_sessao, datetime(2026, 10, 5, 15, 5), HOJE_TESTE, pasta=pasta,
     ) is None
+
+
+def test_importar_fila_suporta_parcelamento_repeticao_recorrencia_e_transferencia(session, tmp_path):
+    itau = nova_conta(session, "Itaú", saldo=200_000)
+    nubank = nova_conta(session, "Nubank", saldo=50_000)
+    cartao = novo_cartao(session, "Cartão Itaú", pagadora=itau, limite=500_000, fechamento=10, vencimento=18)
+    cat_d = nova_categoria(session, "Eletrônicos", tipo="despesa")
+    cat_r = nova_categoria(session, "Aluguel", tipo="receita")
+    cx = Caixinha(conta_id=nubank.id, nome="Viagem", ativa=True)
+    meta = Meta(nome="Notebook", tipo="objetivo", valor_alvo=300_000, ativa=True)
+    session.add_all([cx, meta])
+    session.flush()
+
+    estado = construir_estado(session, datetime(2026, 10, 5, 10, 0), HOJE_TESTE)
+    assert any(c["id"] == cx.id for c in estado["caixinhas"])
+    assert any(m["id"] == meta.id for m in estado["objetivos"])
+
+    pasta = tmp_path / "mobile"
+    # 1) Compra parcelada 3x no cartão com fatura explícita, tags e observação
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440101", "tipo": "despesa", "conta_id": cartao.id,
+        "data": "2026-10-05", "valor": 100_000, "descricao": "Monitor 4K", "categoria_id": cat_d.id,
+        "repetir": "parcelada", "parcelas": 3, "fatura_competencia": "2026-11",
+        "tags": ["escritorio", "tech"], "observacao": "Loja X",
+    })
+    # 2) Receita repetida 2x a cada 2 meses
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440102", "tipo": "receita", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 80_000, "descricao": "Consultoria", "categoria_id": cat_r.id,
+        "repetir": "repetida", "parcelas": 2, "intervalo": 2, "efetivado": True,
+    })
+    # 3) Despesa fixa mensal com fim_vezes=3
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440103", "tipo": "despesa", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 12_000, "descricao": "Academia", "categoria_id": cat_d.id,
+        "repetir": "fixa", "unidade": "mes", "intervalo": 1, "fim_vezes": 3, "efetivado": False,
+    })
+    # 4) Transferência entre contas com caixinha e objetivo
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440104", "tipo": "transferencia", "conta_id": itau.id,
+        "conta_destino_id": nubank.id, "data": "2026-10-05", "valor": 30_000,
+        "descricao": "Aporte Viagem", "caixinha_id": cx.id, "meta_id": meta.id, "efetivado": True,
+    })
+    # 5) Inválido: receita parcelada
+    _escrever_pendente(pasta, {
+        "id": "550e8400-e29b-41d4-a716-446655440105", "tipo": "receita", "conta_id": itau.id,
+        "data": "2026-10-05", "valor": 50_000, "descricao": "Erro",
+        "repetir": "parcelada", "parcelas": 3,
+    })
+
+    res = importar_fila(session, pasta, hoje=HOJE_TESTE)
+    assert res == {"importados": 4, "duplicados": 0, "erros": 1}
+
+    # Verifica compra parcelada (33334, 33333, 33333) nas faturas 2026-11, 2026-12, 2027-01
+    parcelas = list(session.scalars(
+        select(Lancamento).where(Lancamento.descricao == "Monitor 4K").order_by(Lancamento.parcela_num)
+    ))
+    assert len(parcelas) == 3
+    assert [p.valor for p in parcelas] == [-33334, -33333, -33333]
+    assert [session.get(Fatura, p.fatura_id).competencia for p in parcelas] == ["2026-11", "2026-12", "2027-01"]
+    assert parcelas[0].observacao == "Loja X" and {t.nome for t in parcelas[0].tags} == {"escritorio", "tech"}
+
+    # Verifica repetida 2x a cada 2 meses
+    reps = list(session.scalars(
+        select(Lancamento).where(Lancamento.descricao == "Consultoria").order_by(Lancamento.parcela_num)
+    ))
+    assert [(r.data, r.valor, r.status) for r in reps] == [
+        (date(2026, 10, 5), 80_000, "efetivado"),
+        (date(2026, 12, 5), 80_000, "pendente"),
+    ]
+
+    # Verifica recorrência fixa criada
+    recs = list(session.scalars(select(Recorrencia).where(Recorrencia.descricao == "Academia")))
+    assert len(recs) == 1 and recs[0].max_ocorrencias == 3 and recs[0].intervalo_meses == 1
+    acad_lancs = list(session.scalars(select(Lancamento).where(Lancamento.recorrencia_id == recs[0].id)))
+    assert len(acad_lancs) >= 1 and acad_lancs[0].status == "pendente"
+
+    # Verifica transferência com caixinha e meta
+    trfs = list(session.scalars(
+        select(Lancamento).where(Lancamento.descricao == "Aporte Viagem").order_by(Lancamento.valor)
+    ))
+    assert len(trfs) == 2
+    assert (trfs[0].conta_id, trfs[0].valor) == (itau.id, -30_000)
+    assert (trfs[1].conta_id, trfs[1].valor, trfs[1].caixinha_id, trfs[1].meta_id) == (nubank.id, 30_000, cx.id, meta.id)

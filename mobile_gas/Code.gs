@@ -14,6 +14,10 @@
 var CAMINHO_PADRAO = ["Finanças", "App", "mobile"];
 var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 var DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
+var COMP_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+var TIPOS_VALIDOS = { despesa: true, receita: true, transferencia: true };
+var REPETIR_VALIDOS = { nao: true, fixa: true, parcelada: true, repetida: true };
+var UNIDADES_VALIDAS = { mes: true, semana: true, ano: true };
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile("index")
@@ -88,6 +92,12 @@ function _lerEstado(pasta) {
   return JSON.parse(maisRecente.getBlob().getDataAsString("UTF-8"));
 }
 
+function _intOpcional(v) {
+  if (v === null || v === "" || v === undefined) return null;
+  var n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 function obterDados() {
   var pasta = _obterPastaMobile();
   var estado = _lerEstado(pasta);
@@ -111,7 +121,7 @@ function obterDados() {
         item &&
         typeof item === "object" &&
         UUID_RE.test(String(item.id || "")) &&
-        (item.tipo === "despesa" || item.tipo === "receita") &&
+        TIPOS_VALIDOS[item.tipo] &&
         Number.isInteger(item.conta_id) && item.conta_id > 0 &&
         Number.isInteger(item.valor) && item.valor > 0 &&
         DATA_RE.test(String(item.data || "")) &&
@@ -139,8 +149,8 @@ function lancar(payload) {
     throw new Error("Dados do lançamento inválidos.");
   }
   var tipo = payload.tipo;
-  if (tipo !== "despesa" && tipo !== "receita") {
-    throw new Error("Tipo deve ser despesa ou receita.");
+  if (!TIPOS_VALIDOS[tipo]) {
+    throw new Error("Tipo deve ser despesa, receita ou transferência.");
   }
   var contaId = Number(payload.conta_id);
   if (!Number.isInteger(contaId) || contaId <= 0) {
@@ -151,7 +161,7 @@ function lancar(payload) {
     throw new Error("Informe um valor maior que zero.");
   }
   var descricao = String(payload.descricao || "").trim();
-  if (!descricao) {
+  if (tipo !== "transferencia" && !descricao) {
     throw new Error("Informe a descrição.");
   }
   if (descricao.length > 160) {
@@ -161,23 +171,128 @@ function lancar(payload) {
   if (!DATA_RE.test(data)) {
     throw new Error("Data inválida (use AAAA-MM-DD).");
   }
-  var categoriaId = payload.categoria_id === null || payload.categoria_id === "" || payload.categoria_id === undefined
-    ? null
-    : Number(payload.categoria_id);
-  if (categoriaId !== null && (!Number.isInteger(categoriaId) || categoriaId <= 0)) {
-    categoriaId = null;
-  }
 
   var pasta = _obterPastaMobile();
   var estado = _lerEstado(pasta);
-  var ehCartao = (estado.cartoes || []).some(function (c) { return c.id === contaId; });
-  var ehConta = (estado.contas || []).some(function (c) { return c.id === contaId; });
-  if (!ehCartao && !ehConta) {
+  var contaObj = (estado.contas || []).find(function (c) { return c.id === contaId; }) || null;
+  var cartaoObj = (estado.cartoes || []).find(function (c) { return c.id === contaId; }) || null;
+  if (!contaObj && !cartaoObj) {
     throw new Error("Conta ou cartão não encontrado no estado atual.");
   }
-  if (ehCartao && tipo !== "despesa") {
+  if (cartaoObj && tipo !== "despesa") {
     throw new Error("No cartão de crédito só é possível lançar despesa.");
   }
+
+  var contaDestinoId = null;
+  if (tipo === "transferencia") {
+    contaDestinoId = _intOpcional(payload.conta_destino_id);
+    if (!contaDestinoId || contaDestinoId === contaId) {
+      throw new Error("Escolha uma conta de destino diferente da origem.");
+    }
+    var destObj = (estado.contas || []).find(function (c) { return c.id === contaDestinoId; }) || null;
+    if (!destObj) {
+      throw new Error("Conta de destino não encontrada.");
+    }
+    if (destObj.moeda !== contaObj.moeda) {
+      throw new Error("Transferência entre contas de moedas diferentes não é suportada.");
+    }
+  }
+
+  var repetir = payload.repetir || "nao";
+  if (!REPETIR_VALIDOS[repetir]) {
+    throw new Error("Opção de repetição inválida.");
+  }
+  if (repetir === "parcelada" && tipo !== "despesa") {
+    throw new Error("Só despesas podem ser parceladas.");
+  }
+  if (repetir === "repetida" && tipo === "transferencia") {
+    throw new Error("Transferência não pode ser repetida; use transferência fixa.");
+  }
+
+  var parcelas = 1;
+  if (repetir === "parcelada" || repetir === "repetida") {
+    parcelas = Number(payload.parcelas);
+    if (!Number.isInteger(parcelas) || parcelas < 2 || parcelas > 120) {
+      throw new Error("Informe entre 2 e 120 parcelas/vezes.");
+    }
+  }
+
+  var intervalo = 1;
+  var unidade = "mes";
+  var diasSemana = [];
+  var fimData = null;
+  var fimVezes = null;
+
+  if (repetir === "repetida") {
+    intervalo = Number(payload.intervalo || 1);
+    if (!Number.isInteger(intervalo) || intervalo < 1 || intervalo > 120) {
+      throw new Error("Intervalo inválido.");
+    }
+  } else if (repetir === "fixa") {
+    unidade = payload.unidade || "mes";
+    if (!UNIDADES_VALIDAS[unidade]) {
+      throw new Error("Unidade de recorrência inválida.");
+    }
+    intervalo = Number(payload.intervalo || 1);
+    if (!Number.isInteger(intervalo) || intervalo < 1 || intervalo > 120) {
+      throw new Error("Intervalo de recorrência inválido.");
+    }
+    if (unidade === "semana" && Array.isArray(payload.dias_semana)) {
+      var vistos = {};
+      for (var d = 0; d < payload.dias_semana.length; d++) {
+        var dia = Number(payload.dias_semana[d]);
+        if (Number.isInteger(dia) && dia >= 0 && dia <= 6 && !vistos[dia]) {
+          vistos[dia] = true;
+          diasSemana.push(dia);
+        }
+      }
+      diasSemana.sort();
+    }
+    if (payload.fim_data) {
+      var fd = String(payload.fim_data).trim();
+      if (!DATA_RE.test(fd) || fd < data) {
+        throw new Error("Data de término inválida (não pode ser antes do início).");
+      }
+      fimData = fd;
+    } else if (payload.fim_vezes !== null && payload.fim_vezes !== "" && payload.fim_vezes !== undefined) {
+      var fv = Number(payload.fim_vezes);
+      if (!Number.isInteger(fv) || fv < 1 || fv > 120) {
+        throw new Error("Informe um número válido de ocorrências (1 a 120).");
+      }
+      fimVezes = fv;
+    }
+  }
+
+  var categoriaId = tipo === "transferencia" ? null : _intOpcional(payload.categoria_id);
+  var efetivado = payload.efetivado === false ? false : true;
+  var ignorar = payload.ignorar === true;
+
+  var faturaCompetencia = null;
+  if (cartaoObj && payload.fatura_competencia) {
+    var fc = String(payload.fatura_competencia).trim();
+    if (!COMP_RE.test(fc)) {
+      throw new Error("Competência da fatura inválida.");
+    }
+    faturaCompetencia = fc;
+  }
+
+  var tags = [];
+  if (Array.isArray(payload.tags)) {
+    for (var t = 0; t < payload.tags.length && tags.length < 10; t++) {
+      var tg = String(payload.tags[t] || "").trim();
+      if (tg) tags.push(tg);
+    }
+  } else if (typeof payload.tags === "string" && payload.tags.trim()) {
+    var partes = payload.tags.split(",");
+    for (var p = 0; p < partes.length && tags.length < 10; p++) {
+      var pt = partes[p].trim();
+      if (pt) tags.push(pt);
+    }
+  }
+
+  var observacao = payload.observacao ? String(payload.observacao).trim().slice(0, 500) : null;
+  var caixinhaId = cartaoObj ? null : _intOpcional(payload.caixinha_id);
+  var metaId = cartaoObj ? null : _intOpcional(payload.meta_id);
 
   var id = Utilities.getUuid();
   var criadoEm = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss");
@@ -186,10 +301,25 @@ function lancar(payload) {
     criado_em: criadoEm,
     tipo: tipo,
     conta_id: contaId,
+    conta_destino_id: contaDestinoId,
     data: data,
     valor: valor,
-    descricao: descricao,
-    categoria_id: categoriaId
+    descricao: descricao || "Transferência",
+    categoria_id: categoriaId,
+    efetivado: efetivado,
+    ignorar: ignorar,
+    repetir: repetir,
+    parcelas: parcelas,
+    intervalo: intervalo,
+    unidade: unidade,
+    dias_semana: diasSemana,
+    fim_data: fimData,
+    fim_vezes: fimVezes,
+    fatura_competencia: faturaCompetencia,
+    tags: tags,
+    observacao: observacao,
+    caixinha_id: caixinhaId,
+    meta_id: metaId
   };
 
   var fila = _obterSubpastaFila(pasta);
