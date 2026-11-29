@@ -309,6 +309,13 @@
             </div>
           </div>
 
+          <div class="field" id="rowEfetivado">
+            <label class="check-row" style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px 12px">
+              <input type="checkbox" id="chkEfetivado" checked>
+              <span id="lblEfetivado" style="font-weight:600">Paga / efetivada</span>
+            </label>
+          </div>
+
           <!-- REPETIÇÃO / PARCELAMENTO / RECORRÊNCIA -->
           <div class="field">
             <label class="lbl">Repetição / parcelamento</label>
@@ -393,13 +400,9 @@
 
           <!-- MAIS OPÇÕES (RECOLHIDO POR PADRÃO) -->
           <button type="button" id="btnMaisOpcoes" class="toggle-btn" onclick="alternarMaisOpcoes()" style="margin-bottom:10px">
-            Mais opções (efetivado, tags, observação…) ▾
+            Mais opções (tags, observação, ignorar…) ▾
           </button>
           <div id="boxMaisOpcoes" class="subbox hidden" style="margin-top:0;margin-bottom:12px">
-            <label class="check-row" id="rowEfetivado">
-              <input type="checkbox" id="chkEfetivado" checked>
-              <span id="lblEfetivado">Paga / efetivada</span>
-            </label>
             <label class="check-row">
               <input type="checkbox" id="chkIgnorar">
               <span>Ignorar transação (não entra em saldos)</span>
@@ -541,7 +544,7 @@
       document.getElementById("boxMaisOpcoes").classList.toggle("hidden", !maisOpcoesAberto);
       document.getElementById("btnMaisOpcoes").textContent = maisOpcoesAberto
         ? "Menos opções ▴"
-        : "Mais opções (efetivado, tags, observação…) ▾";
+        : "Mais opções (tags, observação, ignorar…) ▾";
     }
 
     function definirData(offsetDias) {
@@ -582,7 +585,9 @@
       document.getElementById("inpDesc").placeholder = tipo === "transferencia"
         ? "Opcional (padrão: Transferência)"
         : (tipo === "receita" ? "Ex.: Salário, Reembolso, Freela…" : "Ex.: Almoço, Mercado, Uber…");
-      document.getElementById("lblEfetivado").textContent = tipo === "receita" ? "Recebida" : "Paga / efetivada";
+      document.getElementById("lblEfetivado").textContent = tipo === "receita"
+        ? "Recebida"
+        : (tipo === "transferencia" ? "Efetivada" : "Paga / efetivada");
 
       // Visibilidade das opções de repetição por tipo
       document.getElementById("rep-parcelada").classList.toggle("hidden", tipo !== "despesa");
@@ -720,7 +725,6 @@
     function aoMudarConta() {
       document.getElementById("prefixoMoeda").textContent = moedaContaSelecionada() === "USD" ? "US$" : "R$";
       var ehCartao = contaSelecionadaEhCartao();
-      document.getElementById("rowEfetivado").classList.toggle("hidden", ehCartao);
       var temObj = !ehCartao && estado && (estado.objetivos || []).length > 0;
       document.getElementById("campoObjetivo").classList.toggle("hidden", !temObj);
       popularDestinos();
@@ -1062,7 +1066,7 @@
         descricao: document.getElementById("inpDesc").value.trim(),
         categoria_id: catVal ? Number(catVal) : null,
         data: document.getElementById("inpData").value,
-        efetivado: ehCartao ? true : document.getElementById("chkEfetivado").checked,
+        efetivado: document.getElementById("chkEfetivado").checked,
         ignorar: document.getElementById("chkIgnorar").checked,
         repetir: repetirAtual,
         parcelas: 1,
