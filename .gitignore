@@ -12,3 +12,7 @@ tools/
 /*.ofx
 /*.csv
 /*.xlsx
+
+# Google Apps Script (clasp): ID pessoal do projeto e credenciais nunca entram no git
+.clasp.json
+.clasprc.json
