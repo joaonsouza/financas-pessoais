@@ -22,6 +22,15 @@ def _compacto(texto: str) -> str:
     return normalizar_descricao(texto).replace(" ", "")
 
 
+def _casa_padrao(compacto: str, padrao: str) -> bool:
+    """Padrões com 4+ caracteres casam em qualquer trecho (ex.: MELIMAIS casa EC *MELIMAIS e Mp *Melimais);
+    padrões muito curtos exigem começo do texto para não casar com lojas aleatórias."""
+    p = padrao.replace(" ", "")
+    if not p:
+        return False
+    return (p in compacto) if len(p) >= 4 else compacto.startswith(p)
+
+
 @dataclass
 class ItemAssinatura:
     assinatura: Assinatura
@@ -139,7 +148,7 @@ def cobrancas(s: Session, assinaturas: list[Assinatura] | None = None) -> dict[i
             Lancamento.ignorar.is_(False), Lancamento.conta_id.in_(por_conta))
             .order_by(Lancamento.data.desc(), Lancamento.id.desc())):
         compacto = _compacto(lanc.descricao)
-        candidatas = [a for a in por_conta[lanc.conta_id] if compacto.startswith(a.padrao.replace(" ", ""))]
+        candidatas = [a for a in por_conta[lanc.conta_id] if _casa_padrao(compacto, a.padrao)]
         if candidatas:
             resultado[max(candidatas, key=lambda a: len(a.padrao.replace(" ", ""))).id].append(lanc)
     return resultado
@@ -175,7 +184,7 @@ def sugestoes_de_inclusao(s: Session, hoje: date) -> list[SugestaoRecorrencia]:
             continue
         if normalizar_descricao(sug.descricao).startswith(RUIDO):
             continue
-        if any(conta == sug.conta_id and compacto.startswith(padrao) for conta, padrao in existentes):
+        if any(conta == sug.conta_id and _casa_padrao(compacto, padrao) for conta, padrao in existentes):
             continue
         sugestoes.append(sug)
     return sugestoes

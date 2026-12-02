@@ -97,9 +97,8 @@ templates.env.globals["modo_demo"] = modo_demo
 templates.env.globals["mes_hoje"] = lambda: competencia_de(relogio.hoje())
 templates.env.globals["marca"] = marca
 templates.env.globals["menu"] = MENU
-# Open Finance (Pluggy) desativado a pedido do usuário em 2026-10-06; o código continua no projeto.
-# Para reativar as telas, troque para True.
-OPEN_FINANCE_ATIVO = False
+# Open Finance (Pluggy) — cartões de crédito (faturas abertas e fechadas).
+OPEN_FINANCE_ATIVO = True
 templates.env.globals["open_finance_ativo"] = OPEN_FINANCE_ATIVO
 IMPORTAR_PLANILHA_ATIVO = False
 templates.env.globals["importar_planilha_ativo"] = IMPORTAR_PLANILHA_ATIVO

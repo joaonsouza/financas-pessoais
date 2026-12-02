@@ -64,15 +64,17 @@ def test_editar_cancelar_e_reativar(session, cartao):
 
 # ---- casamento
 
-def test_cobranca_casa_por_prefixo_na_conta_certa(session, cartao):
-    a = _ass(session, cartao, "Spotify")
-    ok = _cobranca(session, cartao, date(2026, 9, 10), desc="Spotify Brasil")
-    _cobranca(session, cartao, date(2026, 9, 10), desc="Loja do Spotify")          # não começa igual
-    _cobranca(session, cartao, date(2026, 9, 11), desc="Spotify", status="pendente")  # projeção
-    _cobranca(session, cartao, date(2026, 9, 12), valor=4590, desc="Spotify")       # estorno
+def test_cobranca_casa_por_trecho_na_conta_certa(session, cartao):
+    a = _ass(session, cartao, "Meli Mais", valor=1990, padrao="MELIMAIS")
+    ec = _cobranca(session, cartao, date(2026, 9, 23), valor=-1990, desc="EC *MELIMAIS")
+    mp = _cobranca(session, cartao, date(2026, 10, 23), valor=-1990, desc="Mp *Melimais")
+    _cobranca(session, cartao, date(2026, 9, 10), valor=-1990, desc="Outra Loja")           # outro texto
+    _cobranca(session, cartao, date(2026, 9, 11), valor=-1990, desc="Mp *Melimais", status="pendente")  # projeção
+    _cobranca(session, cartao, date(2026, 9, 12), valor=1990, desc="Mp *Melimais")        # estorno
     outro = novo_cartao(session, "Outro", pagadora=nova_conta(session, "Pagadora 2"))
-    _cobranca(session, outro, date(2026, 9, 13), desc="Spotify")                    # outra conta
-    assert [l.id for l in cobrancas(session)[a.id]] == [ok.id]
+    _cobranca(session, outro, date(2026, 9, 13), valor=-1990, desc="Mp *Melimais")        # outra conta
+    assert {l.id for l in cobrancas(session)[a.id]} == {ec.id, mp.id}
+    assert painel_assinaturas(session, HOJE_TESTE).sugestoes == []
 
 
 def test_padrao_mais_longo_vence(session, cartao):

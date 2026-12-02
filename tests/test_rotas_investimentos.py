@@ -540,3 +540,10 @@ def test_colunas_de_alocacao_na_base_da_classe(client, db, mercado):
     html = client.get("/investimentos").text
     assert ">Na classe<" in html and ">Falta para a meta<" in html and ">Meta<" in html
     assert "da carteira inteira · ideal na carteira" in html  # % da carteira no title do "Na classe"
+
+
+def test_largura_padrao_das_tabelas_cabe_no_container_desktop():
+    from app.web.routes.investimentos import COLUNAS_ATIVOS, LARGURAS_COLUNAS
+    # max-w-7xl (1280px) menos px-8 (64px) e bordas (2px) = 1214px; precisa caber sem rolagem horizontal
+    soma = 176 + sum(LARGURAS_COLUNAS[chave] for chave, _, opcional in COLUNAS_ATIVOS if not opcional)
+    assert soma <= 1214

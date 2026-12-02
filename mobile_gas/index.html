@@ -1,0 +1,1223 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Finanças Mobile</title>
+  <style>
+    :root {
+      --bg: #F5F5F7;
+      --card: #FFFFFF;
+      --ink: #0F172A;
+      --muted: #64748B;
+      --line: #E2E8F0;
+      --primary: #1E40AF;
+      --primary-strong: #1E3A8A;
+      --primary-soft: #DBEAFE;
+      --income: #059669;
+      --expense: #DC2626;
+      --warning: #B45309;
+      --warning-bg: rgba(180, 83, 9, 0.12);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0B1120;
+        --card: #151E32;
+        --ink: #F1F5F9;
+        --muted: #94A3B8;
+        --line: rgba(255, 255, 255, 0.08);
+        --primary: #3B82F6;
+        --primary-strong: #2563EB;
+        --primary-soft: rgba(59, 130, 246, 0.18);
+        --income: #34D399;
+        --expense: #F87171;
+        --warning: #FBBF24;
+        --warning-bg: rgba(251, 191, 36, 0.14);
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "IBM Plex Sans", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+      padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    }
+    .wrap { max-width: 480px; margin: 0 auto; padding: 14px 14px 20px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 14px;
+    }
+    .topbar h1 { font-size: 20px; font-weight: 700; margin: 0; }
+    .stamp { font-size: 12px; color: var(--muted); }
+    .icon-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-width: 44px; height: 44px; padding: 0 12px;
+      border-radius: 12px; border: 1px solid var(--line);
+      background: var(--card); color: var(--ink); font-size: 13px; font-weight: 600;
+      cursor: pointer;
+    }
+    .icon-btn:active { opacity: 0.75; }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 20px; padding: 16px; margin-bottom: 14px;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.04);
+    }
+    .hero {
+      background: linear-gradient(135deg, var(--primary-strong), var(--primary));
+      color: #FFFFFF; border: none;
+    }
+    .hero-label { font-size: 13px; opacity: 0.85; }
+    .hero-val { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 10px; }
+    .hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.18); font-size: 13px; }
+    .hero-sub { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 15px; margin-top: 2px; }
+    .pill-warn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--warning-bg); color: var(--warning);
+      padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      margin-bottom: 12px; width: 100%;
+    }
+    .best-card {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--primary-soft); color: var(--ink);
+      padding: 10px 12px; border-radius: 12px; margin-bottom: 10px;
+    }
+    .best-tag {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+      color: var(--primary);
+    }
+    .sec-title { font-size: 14px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 10px; }
+    .row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 0; border-bottom: 1px solid var(--line);
+    }
+    .row:last-child { border-bottom: none; padding-bottom: 2px; }
+    .row-main { min-width: 0; flex: 1; }
+    .row-title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-sub { font-size: 12px; color: var(--muted); }
+    .val { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; white-space: nowrap; }
+    .val-inc { color: var(--income); }
+    .val-exp { color: var(--expense); }
+    .val-trf { color: var(--primary); }
+    .dot { width: 10px; height: 10px; border-radius: 999px; flex-shrink: 0; }
+    .card-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .card-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .bar { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 8px 0 6px; }
+    .bar-fill { height: 100%; background: var(--primary); border-radius: 999px; }
+    .toggle-btn {
+      width: 100%; margin-top: 8px; height: 40px; border-radius: 12px;
+      border: 1px dashed var(--line); background: transparent; color: var(--muted);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .toggle-btn:active { opacity: 0.7; }
+    .contas-fora { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line); }
+    .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: var(--bg); padding: 4px; border-radius: 14px; margin-bottom: 16px; }
+    .seg button {
+      height: 44px; border: none; border-radius: 11px; background: transparent;
+      color: var(--muted); font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .seg button.active-exp { background: var(--expense); color: #FFF; }
+    .seg button.active-inc { background: var(--income); color: #FFF; }
+    .seg button.active-trf { background: var(--primary); color: #FFF; }
+    .field { margin-bottom: 14px; }
+    .field label.lbl { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+    .input, .select, .textarea {
+      width: 100%; height: 46px; border-radius: 12px; border: 1px solid var(--line);
+      background: var(--bg); color: var(--ink); padding: 0 12px; font-size: 16px;
+      font-family: inherit;
+    }
+    .textarea { height: auto; padding: 10px 12px; resize: vertical; min-height: 64px; }
+    .money-box {
+      display: flex; align-items: center; gap: 8px;
+      border-radius: 14px; border: 1px solid var(--line); background: var(--bg);
+      padding: 0 14px; height: 58px;
+    }
+    .money-prefix { font-size: 20px; font-weight: 700; color: var(--muted); }
+    .money-input {
+      border: none; background: transparent; color: var(--ink);
+      font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums;
+      width: 100%; outline: none;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .chip {
+      height: 38px; padding: 0 12px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .chip.active { background: var(--primary); border-color: var(--primary); color: #FFF; }
+    .subbox {
+      background: var(--bg); border: 1px solid var(--line); border-radius: 14px;
+      padding: 12px; margin-top: 10px;
+    }
+    .inline-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+    .input-sm { width: 82px; height: 42px; text-align: center; }
+    .select-sm { width: auto; height: 42px; flex: 1; min-width: 120px; }
+    .days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .day-btn {
+      width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--line);
+      background: var(--card); color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .day-btn.active { background: var(--primary); border-color: var(--primary); color: #FFF; }
+    .check-row {
+      display: flex; align-items: center; gap: 10px; min-height: 40px;
+      font-size: 14px; cursor: pointer;
+    }
+    .check-row input { width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer; }
+    .radio-row {
+      display: flex; align-items: center; gap: 8px; min-height: 40px;
+      font-size: 14px; flex-wrap: wrap;
+    }
+    .radio-row input[type="radio"] { width: 18px; height: 18px; accent-color: var(--primary); }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 6px;
+      background: var(--primary-soft); color: var(--primary);
+      font-size: 11px; font-weight: 700; margin-left: 4px;
+    }
+    .btn-primary {
+      width: 100%; height: 50px; border: none; border-radius: 14px;
+      background: var(--primary); color: #FFFFFF; font-size: 16px; font-weight: 700;
+      cursor: pointer; margin-top: 8px;
+    }
+    .btn-primary:disabled { opacity: 0.55; cursor: default; }
+    .btn-cancel {
+      height: 36px; padding: 0 10px; border-radius: 10px;
+      border: 1px solid var(--line); background: transparent; color: var(--expense);
+      font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+    }
+    .btn-cancel:disabled { opacity: 0.5; cursor: default; }
+    .nav {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      background: var(--card); border-top: 1px solid var(--line);
+      padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+      display: flex; justify-content: space-around; z-index: 20;
+    }
+    .nav button {
+      flex: 1; max-width: 140px; height: 54px; border: none; background: transparent;
+      color: var(--muted); display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer;
+      border-radius: 12px;
+    }
+    .nav button.active { color: var(--primary); background: var(--primary-soft); }
+    .hidden { display: none !important; }
+    .msg {
+      padding: 12px 14px; border-radius: 12px; font-size: 14px; font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .msg-ok { background: rgba(5,150,105,0.14); color: var(--income); }
+    .msg-err { background: rgba(220,38,38,0.14); color: var(--expense); }
+    .loading { text-align: center; padding: 48px 16px; color: var(--muted); font-size: 15px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Finanças</h1>
+        <div id="stamp" class="stamp">Carregando…</div>
+      </div>
+      <button type="button" class="icon-btn" id="btnRefresh" onclick="carregar()" aria-label="Atualizar dados">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        Atualizar
+      </button>
+    </div>
+
+    <div id="avisoGlobal" class="msg hidden"></div>
+    <div id="carregando" class="loading">Carregando dados do Google Drive…</div>
+
+    <!-- ABA 1: INÍCIO -->
+    <main id="aba-inicio" class="hidden">
+      <div id="bannerFila" class="pill-warn hidden"></div>
+
+      <section class="card hero">
+        <div class="hero-label">Saldo líquido atual</div>
+        <div id="heroSaldo" class="hero-val">R$ 0,00</div>
+        <div class="hero-grid">
+          <div>
+            <div class="hero-label">Previsto no mês</div>
+            <div id="heroPrevisto" class="hero-sub">R$ 0,00</div>
+          </div>
+          <div>
+            <div class="hero-label">Cartões pendentes</div>
+            <div id="heroCartoes" class="hero-sub">R$ 0,00</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="sec-title">Contas</h2>
+        <div id="listaContas"></div>
+        <div id="wrapForaSaldo" class="hidden">
+          <button type="button" id="btnForaSaldo" class="toggle-btn" onclick="alternarForaSaldo()"></button>
+          <div id="listaContasFora" class="contas-fora hidden"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="sec-title">Cartões e faturas pendentes</h2>
+        <div id="melhorCartao" class="best-card hidden"></div>
+        <div id="listaCartoes"></div>
+      </section>
+    </main>
+
+    <!-- ABA 2: LANÇAR -->
+    <main id="aba-lancar" class="hidden">
+      <section class="card">
+        <div class="seg">
+          <button type="button" id="btnTipoDesp" class="active-exp" onclick="mudarTipo('despesa')">Despesa</button>
+          <button type="button" id="btnTipoRec" onclick="mudarTipo('receita')">Receita</button>
+          <button type="button" id="btnTipoTrf" onclick="mudarTipo('transferencia')">Transf.</button>
+        </div>
+
+        <form id="formLancar" onsubmit="enviarLancamento(event)">
+          <div class="field">
+            <label class="lbl" for="inpValor" id="lblValor">Valor</label>
+            <div class="money-box">
+              <span id="prefixoMoeda" class="money-prefix">R$</span>
+              <input id="inpValor" class="money-input" inputmode="numeric" placeholder="0,00" autocomplete="off" required>
+            </div>
+            <div id="previewParcela" class="hint hidden"></div>
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="inpDesc">Descrição</label>
+            <input id="inpDesc" class="input" type="text" maxlength="160" placeholder="Ex.: Almoço, Mercado, Uber…" required>
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="selConta" id="lblConta">Conta ou cartão</label>
+            <select id="selConta" class="select" required onchange="aoMudarConta()"></select>
+          </div>
+
+          <div class="field hidden" id="campoDestino">
+            <label class="lbl" for="selDestino">Conta de destino</label>
+            <select id="selDestino" class="select" onchange="atualizarCaixinhas()"></select>
+          </div>
+
+          <div class="field" id="campoCategoria">
+            <label class="lbl" for="selCat">Categoria (opcional)</label>
+            <select id="selCat" class="select"></select>
+          </div>
+
+          <div class="field hidden" id="campoFatura">
+            <label class="lbl" for="selFatura">Fatura</label>
+            <select id="selFatura" class="select"></select>
+          </div>
+
+          <div class="field hidden" id="campoCaixinha">
+            <label class="lbl" for="selCaixinha">Caixinha</label>
+            <select id="selCaixinha" class="select"></select>
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="inpData">Data</label>
+            <input id="inpData" class="input" type="date" required>
+            <div class="chips">
+              <button type="button" class="chip" onclick="definirData(0)">Hoje</button>
+              <button type="button" class="chip" onclick="definirData(-1)">Ontem</button>
+            </div>
+          </div>
+
+          <div class="field" id="rowEfetivado">
+            <label class="check-row" style="background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px 12px">
+              <input type="checkbox" id="chkEfetivado" checked>
+              <span id="lblEfetivado" style="font-weight:600">Paga / efetivada</span>
+            </label>
+          </div>
+
+          <!-- REPETIÇÃO / PARCELAMENTO / RECORRÊNCIA -->
+          <div class="field">
+            <label class="lbl">Repetição / parcelamento</label>
+            <div class="chips" style="margin-top:0">
+              <button type="button" class="chip active" id="rep-nao" onclick="mudarRepetir('nao')">Único</button>
+              <button type="button" class="chip" id="rep-parcelada" onclick="mudarRepetir('parcelada')">Parcelar</button>
+              <button type="button" class="chip" id="rep-repetida" onclick="mudarRepetir('repetida')">Repetir</button>
+              <button type="button" class="chip" id="rep-fixa" onclick="mudarRepetir('fixa')">Fixa</button>
+            </div>
+
+            <!-- Box Parcelar / Repetir -->
+            <div id="boxSerie" class="subbox hidden">
+              <div class="inline-row">
+                <input id="inpParcelas" class="input input-sm" type="number" min="2" max="120" value="2" oninput="atualizarPreviewParcela()">
+                <span id="lblParcelas">parcelas (divide o valor total)</span>
+              </div>
+              <div id="boxIntervaloRep" class="inline-row hidden" style="margin-top:10px">
+                <span>a cada</span>
+                <select id="selIntervaloRep" class="select select-sm">
+                  <option value="1">1 mês (todo mês)</option>
+                  <option value="2">2 meses</option>
+                  <option value="3">3 meses (trimestral)</option>
+                  <option value="6">6 meses (semestral)</option>
+                  <option value="12">12 meses (anual)</option>
+                </select>
+              </div>
+              <div id="aviso72h" class="pill-warn hidden" style="margin:10px 0 0">
+                Regra das 72 h: esperar 3 dias antes de parcelar algo novo.
+              </div>
+            </div>
+
+            <!-- Box Fixa (Recorrência) -->
+            <div id="boxFixa" class="subbox hidden">
+              <div class="field" style="margin-bottom:10px">
+                <label class="lbl" for="selRegra">Repete</label>
+                <select id="selRegra" class="select" onchange="atualizarControlesFixa()">
+                  <option value="mensal">Todo mês (no dia da data)</option>
+                  <option value="semanal">Toda semana (no dia da semana)</option>
+                  <option value="anual">Todo ano (na data)</option>
+                  <option value="custom">Personalizado…</option>
+                </select>
+              </div>
+
+              <div id="boxCustom" class="inline-row hidden" style="margin-bottom:10px">
+                <span>A cada</span>
+                <input id="inpIntervaloFixa" class="input input-sm" type="number" min="1" max="120" value="1">
+                <select id="selUnidadeFixa" class="select select-sm" onchange="atualizarControlesFixa()">
+                  <option value="semana">semana(s)</option>
+                  <option value="mes" selected>mês(es)</option>
+                  <option value="ano">ano(s)</option>
+                </select>
+              </div>
+
+              <div id="boxDiasSemana" class="field hidden" style="margin-bottom:10px">
+                <label class="lbl">Dias da semana (o dia da data sempre entra)</label>
+                <div class="days" id="grupoDias">
+                  <button type="button" class="day-btn" data-dia="0">Seg</button>
+                  <button type="button" class="day-btn" data-dia="1">Ter</button>
+                  <button type="button" class="day-btn" data-dia="2">Qua</button>
+                  <button type="button" class="day-btn" data-dia="3">Qui</button>
+                  <button type="button" class="day-btn" data-dia="4">Sex</button>
+                  <button type="button" class="day-btn" data-dia="5">Sáb</button>
+                  <button type="button" class="day-btn" data-dia="6">Dom</button>
+                </div>
+              </div>
+
+              <div class="field" style="margin-bottom:0">
+                <label class="lbl">Termina</label>
+                <label class="radio-row"><input type="radio" name="fimTipo" value="nunca" checked onchange="atualizarFimFixa()"> Nunca</label>
+                <label class="radio-row">
+                  <input type="radio" name="fimTipo" value="data" onchange="atualizarFimFixa()"> Em
+                  <input id="inpFimData" class="input" type="date" style="width:auto;height:40px" disabled>
+                </label>
+                <label class="radio-row">
+                  <input type="radio" name="fimTipo" value="vezes" onchange="atualizarFimFixa()"> Após
+                  <input id="inpFimVezes" class="input input-sm" type="number" min="1" max="120" placeholder="12" disabled>
+                  <span>ocorrências</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- MAIS OPÇÕES (RECOLHIDO POR PADRÃO) -->
+          <button type="button" id="btnMaisOpcoes" class="toggle-btn" onclick="alternarMaisOpcoes()" style="margin-bottom:10px">
+            Mais opções (tags, observação, ignorar…) ▾
+          </button>
+          <div id="boxMaisOpcoes" class="subbox hidden" style="margin-top:0;margin-bottom:12px">
+            <label class="check-row">
+              <input type="checkbox" id="chkIgnorar">
+              <span>Ignorar transação (não entra em saldos)</span>
+            </label>
+            <div class="field hidden" id="campoObjetivo" style="margin-top:8px">
+              <label class="lbl" for="selObjetivo">Objetivo</label>
+              <select id="selObjetivo" class="select"></select>
+            </div>
+            <div class="field" style="margin-top:8px">
+              <label class="lbl" for="inpTags">Tags (separadas por vírgula)</label>
+              <input id="inpTags" class="input" type="text" placeholder="Ex.: viagem, trabalho">
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label class="lbl" for="inpObs">Observação</label>
+              <textarea id="inpObs" class="textarea" maxlength="500" placeholder="Notas opcionais…"></textarea>
+            </div>
+          </div>
+
+          <button type="submit" id="btnSalvar" class="btn-primary">Salvar lançamento</button>
+        </form>
+      </section>
+    </main>
+
+    <!-- ABA 3: RECENTES -->
+    <main id="aba-recentes" class="hidden">
+      <section id="secPendentes" class="card hidden">
+        <h2 class="sec-title">Na fila (aguardando PC)</h2>
+        <div id="listaPendentes"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="sec-title">Últimos lançamentos</h2>
+        <div id="listaRecentes"></div>
+      </section>
+    </main>
+  </div>
+
+  <nav class="nav" aria-label="Navegação">
+    <button type="button" id="nav-inicio" class="active" onclick="abrirAba('inicio')">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+      Início
+    </button>
+    <button type="button" id="nav-lancar" onclick="abrirAba('lancar')">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
+      Lançar
+    </button>
+    <button type="button" id="nav-recentes" onclick="abrirAba('recentes')">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
+      Recentes
+    </button>
+  </nav>
+
+  <script>
+    var estado = null;
+    var pendentes = [];
+    var abaAtual = "inicio";
+    var tipoAtual = "despesa";
+    var repetirAtual = "nao";
+    var valorCentavos = 0;
+    var mostrarForaSaldo = false;
+    var maisOpcoesAberto = false;
+    var avisoTimer = null;
+
+    function fmtMoeda(centavos, moeda) {
+      var neg = centavos < 0;
+      var abs = Math.abs(centavos || 0) / 100;
+      var num = abs.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      var sym = moeda === "USD" ? "US$" : "R$";
+      return (neg ? "-" : "") + sym + " " + num;
+    }
+
+    function fmtDataBR(iso) {
+      if (!iso || iso.length < 10) return "";
+      return iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
+    }
+
+    function fmtDataCurta(iso) {
+      if (!iso || iso.length < 10) return "";
+      return iso.slice(8, 10) + "/" + iso.slice(5, 7);
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
+    }
+
+    function mostrarAviso(texto, ehErro) {
+      var el = document.getElementById("avisoGlobal");
+      if (avisoTimer) { clearTimeout(avisoTimer); avisoTimer = null; }
+      el.textContent = texto;
+      el.className = "msg " + (ehErro ? "msg-err" : "msg-ok");
+      if (!ehErro) {
+        avisoTimer = setTimeout(function () { el.classList.add("hidden"); }, 4000);
+      }
+    }
+
+    function limparAvisoErro() {
+      var el = document.getElementById("avisoGlobal");
+      if (el.classList.contains("msg-err")) {
+        el.classList.add("hidden");
+      }
+    }
+
+    function abrirAba(nome) {
+      abaAtual = nome;
+      ["inicio", "lancar", "recentes"].forEach(function (a) {
+        document.getElementById("aba-" + a).classList.toggle("hidden", a !== nome);
+        document.getElementById("nav-" + a).classList.toggle("active", a === nome);
+      });
+      if (nome === "lancar") {
+        setTimeout(function () { document.getElementById("inpValor").focus(); }, 60);
+      }
+    }
+
+    function alternarForaSaldo() {
+      mostrarForaSaldo = !mostrarForaSaldo;
+      atualizarBlocoForaSaldo();
+    }
+
+    function atualizarBlocoForaSaldo() {
+      var fora = (estado && estado.contas || []).filter(function (c) { return !c.entra_saldo_liquido; });
+      var wrap = document.getElementById("wrapForaSaldo");
+      if (!fora.length) {
+        wrap.classList.add("hidden");
+        return;
+      }
+      wrap.classList.remove("hidden");
+      var btn = document.getElementById("btnForaSaldo");
+      var lista = document.getElementById("listaContasFora");
+      btn.textContent = mostrarForaSaldo
+        ? "Ocultar " + fora.length + " conta(s) fora do saldo ▴"
+        : "Mostrar " + fora.length + " conta(s) fora do saldo ▾";
+      lista.classList.toggle("hidden", !mostrarForaSaldo);
+    }
+
+    function alternarMaisOpcoes() {
+      maisOpcoesAberto = !maisOpcoesAberto;
+      document.getElementById("boxMaisOpcoes").classList.toggle("hidden", !maisOpcoesAberto);
+      document.getElementById("btnMaisOpcoes").textContent = maisOpcoesAberto
+        ? "Menos opções ▴"
+        : "Mais opções (tags, observação, ignorar…) ▾";
+    }
+
+    function definirData(offsetDias) {
+      var d = new Date();
+      d.setDate(d.getDate() + offsetDias);
+      var yyyy = d.getFullYear();
+      var mm = String(d.getMonth() + 1).padStart(2, "0");
+      var dd = String(d.getDate()).padStart(2, "0");
+      document.getElementById("inpData").value = yyyy + "-" + mm + "-" + dd;
+    }
+
+    function contaSelecionadaEhCartao() {
+      var cid = Number(document.getElementById("selConta").value);
+      return Boolean(estado && (estado.cartoes || []).some(function (c) { return c.id === cid; }));
+    }
+
+    function moedaContaSelecionada() {
+      var cid = Number(document.getElementById("selConta").value);
+      if (!estado) return "BRL";
+      var c = (estado.contas || []).find(function (x) { return x.id === cid; }) ||
+              (estado.cartoes || []).find(function (x) { return x.id === cid; });
+      return (c && c.moeda) || "BRL";
+    }
+
+    function mudarTipo(tipo) {
+      tipoAtual = tipo;
+      document.getElementById("btnTipoDesp").className = tipo === "despesa" ? "active-exp" : "";
+      document.getElementById("btnTipoRec").className = tipo === "receita" ? "active-inc" : "";
+      document.getElementById("btnTipoTrf").className = tipo === "transferencia" ? "active-trf" : "";
+
+      document.getElementById("lblConta").textContent = tipo === "transferencia"
+        ? "Conta de origem"
+        : (tipo === "despesa" ? "Conta ou cartão" : "Conta");
+      document.getElementById("campoDestino").classList.toggle("hidden", tipo !== "transferencia");
+      document.getElementById("selDestino").required = (tipo === "transferencia");
+      document.getElementById("campoCategoria").classList.toggle("hidden", tipo === "transferencia");
+      document.getElementById("inpDesc").required = (tipo !== "transferencia");
+      document.getElementById("inpDesc").placeholder = tipo === "transferencia"
+        ? "Opcional (padrão: Transferência)"
+        : (tipo === "receita" ? "Ex.: Salário, Reembolso, Freela…" : "Ex.: Almoço, Mercado, Uber…");
+      document.getElementById("lblEfetivado").textContent = tipo === "receita"
+        ? "Recebida"
+        : (tipo === "transferencia" ? "Efetivada" : "Paga / efetivada");
+
+      // Visibilidade das opções de repetição por tipo
+      document.getElementById("rep-parcelada").classList.toggle("hidden", tipo !== "despesa");
+      document.getElementById("rep-repetida").classList.toggle("hidden", tipo === "transferencia");
+      if ((repetirAtual === "parcelada" && tipo !== "despesa") || (repetirAtual === "repetida" && tipo === "transferencia")) {
+        mudarRepetir("nao");
+      }
+
+      popularSelects();
+    }
+
+    function mudarRepetir(modo) {
+      repetirAtual = modo;
+      ["nao", "parcelada", "repetida", "fixa"].forEach(function (m) {
+        document.getElementById("rep-" + m).classList.toggle("active", m === modo);
+      });
+      var ehSerie = (modo === "parcelada" || modo === "repetida");
+      document.getElementById("boxSerie").classList.toggle("hidden", !ehSerie);
+      document.getElementById("boxIntervaloRep").classList.toggle("hidden", modo !== "repetida");
+      document.getElementById("aviso72h").classList.toggle("hidden", modo !== "parcelada");
+      document.getElementById("boxFixa").classList.toggle("hidden", modo !== "fixa");
+      document.getElementById("lblValor").textContent = modo === "parcelada" ? "Valor total da compra" : "Valor";
+      document.getElementById("lblParcelas").textContent = modo === "parcelada"
+        ? "parcelas (o total é dividido), uma por mês"
+        : "vezes (mesmo valor)";
+      if (modo === "fixa") atualizarControlesFixa();
+      atualizarPreviewParcela();
+    }
+
+    function unidadeFixaEfetiva() {
+      var r = document.getElementById("selRegra").value;
+      if (r === "custom") return document.getElementById("selUnidadeFixa").value;
+      return ({ mensal: "mes", semanal: "semana", anual: "ano" })[r] || "mes";
+    }
+
+    function atualizarControlesFixa() {
+      var r = document.getElementById("selRegra").value;
+      document.getElementById("boxCustom").classList.toggle("hidden", r !== "custom");
+      document.getElementById("boxDiasSemana").classList.toggle("hidden", unidadeFixaEfetiva() !== "semana");
+      atualizarFimFixa();
+    }
+
+    function atualizarFimFixa() {
+      var sel = document.querySelector('input[name="fimTipo"]:checked');
+      var ft = sel ? sel.value : "nunca";
+      document.getElementById("inpFimData").disabled = (ft !== "data");
+      document.getElementById("inpFimVezes").disabled = (ft !== "vezes");
+    }
+
+    function atualizarPreviewParcela() {
+      var el = document.getElementById("previewParcela");
+      if (repetirAtual !== "parcelada" || valorCentavos <= 0) {
+        el.classList.add("hidden");
+        return;
+      }
+      var n = parseInt(document.getElementById("inpParcelas").value, 10);
+      if (!n || n < 2) {
+        el.classList.add("hidden");
+        return;
+      }
+      var base = Math.floor(valorCentavos / n);
+      var resto = valorCentavos % n;
+      var moeda = moedaContaSelecionada();
+      el.textContent = resto
+        ? "1ª de " + fmtMoeda(base + resto, moeda) + " + " + (n - 1) + "x de " + fmtMoeda(base, moeda)
+        : n + "x de " + fmtMoeda(base, moeda);
+      el.classList.remove("hidden");
+    }
+
+    function popularDestinos() {
+      if (!estado || tipoAtual !== "transferencia") return;
+      var origemId = Number(document.getElementById("selConta").value);
+      var origem = (estado.contas || []).find(function (c) { return c.id === origemId; });
+      var moedaOrig = origem ? origem.moeda : "BRL";
+      var selDest = document.getElementById("selDestino");
+      var prevDest = selDest.value;
+      var liquidas = (estado.contas || []).filter(function (c) { return c.id !== origemId && c.moeda === moedaOrig && c.entra_saldo_liquido; });
+      var fora = (estado.contas || []).filter(function (c) { return c.id !== origemId && c.moeda === moedaOrig && !c.entra_saldo_liquido; });
+      var html = "";
+      if (liquidas.length) {
+        html += '<optgroup label="Contas">';
+        liquidas.forEach(function (c) { html += '<option value="' + c.id + '">' + esc(c.nome) + "</option>"; });
+        html += "</optgroup>";
+      }
+      if (fora.length) {
+        html += '<optgroup label="Fora do saldo líquido">';
+        fora.forEach(function (c) { html += '<option value="' + c.id + '">' + esc(c.nome) + "</option>"; });
+        html += "</optgroup>";
+      }
+      selDest.innerHTML = html || '<option value="">Sem conta compatível</option>';
+      if (prevDest && selDest.querySelector('option[value="' + prevDest + '"]')) {
+        selDest.value = prevDest;
+      }
+    }
+
+    function atualizarFaturasCartao() {
+      var cid = Number(document.getElementById("selConta").value);
+      var cartao = estado && (estado.cartoes || []).find(function (c) { return c.id === cid; });
+      var campo = document.getElementById("campoFatura");
+      if (!cartao || !(cartao.faturas_opcoes && cartao.faturas_opcoes.length)) {
+        campo.classList.add("hidden");
+        document.getElementById("selFatura").innerHTML = "";
+        return;
+      }
+      campo.classList.remove("hidden");
+      var html = '<option value="">Automática (pela data)</option>';
+      cartao.faturas_opcoes.forEach(function (f) {
+        html += '<option value="' + esc(f.competencia) + '">' + esc(f.rotulo) + "</option>";
+      });
+      document.getElementById("selFatura").innerHTML = html;
+    }
+
+    function atualizarCaixinhas() {
+      var campo = document.getElementById("campoCaixinha");
+      if (!estado || contaSelecionadaEhCartao()) {
+        campo.classList.add("hidden");
+        return;
+      }
+      var cid = Number(document.getElementById("selConta").value);
+      var did = tipoAtual === "transferencia" ? Number(document.getElementById("selDestino").value) : 0;
+      var disp = (estado.caixinhas || []).filter(function (cx) { return cx.conta_id === cid || (did && cx.conta_id === did); });
+      if (!disp.length) {
+        campo.classList.add("hidden");
+        document.getElementById("selCaixinha").innerHTML = "";
+        return;
+      }
+      campo.classList.remove("hidden");
+      var html = '<option value="">Livre (sem caixinha)</option>';
+      disp.forEach(function (cx) {
+        html += '<option value="' + cx.id + '">' + esc(cx.nome + " · " + cx.conta_nome) + "</option>";
+      });
+      document.getElementById("selCaixinha").innerHTML = html;
+    }
+
+    function aoMudarConta() {
+      document.getElementById("prefixoMoeda").textContent = moedaContaSelecionada() === "USD" ? "US$" : "R$";
+      var ehCartao = contaSelecionadaEhCartao();
+      var temObj = !ehCartao && estado && (estado.objetivos || []).length > 0;
+      document.getElementById("campoObjetivo").classList.toggle("hidden", !temObj);
+      popularDestinos();
+      atualizarFaturasCartao();
+      atualizarCaixinhas();
+      atualizarPreviewParcela();
+    }
+
+    function popularSelects() {
+      if (!estado) return;
+      var selConta = document.getElementById("selConta");
+      var prevConta = selConta.value;
+      var html = "";
+      var contas = estado.contas || [];
+      var liquidas = contas
+        .filter(function (c) { return c.entra_saldo_liquido; })
+        .sort(function (a, b) {
+          var ac = a.tipo === "corrente" ? 0 : 1;
+          var bc = b.tipo === "corrente" ? 0 : 1;
+          return ac - bc;
+        });
+      var fora = contas.filter(function (c) { return !c.entra_saldo_liquido; });
+      var cartoes = estado.cartoes || [];
+      if (liquidas.length) {
+        html += '<optgroup label="Contas">';
+        liquidas.forEach(function (c) {
+          html += '<option value="' + c.id + '">' + esc(c.nome) + (c.moeda === "USD" ? " (US$)" : "") + "</option>";
+        });
+        html += "</optgroup>";
+      }
+      if (tipoAtual === "despesa" && cartoes.length) {
+        html += '<optgroup label="Cartões de crédito">';
+        cartoes.forEach(function (c) {
+          html += '<option value="' + c.id + '">' + esc(c.nome) + (c.moeda === "USD" ? " (US$)" : "") + "</option>";
+        });
+        html += "</optgroup>";
+      }
+      if (fora.length) {
+        html += '<optgroup label="Fora do saldo líquido">';
+        fora.forEach(function (c) {
+          html += '<option value="' + c.id + '">' + esc(c.nome) + (c.moeda === "USD" ? " (US$)" : "") + "</option>";
+        });
+        html += "</optgroup>";
+      }
+      selConta.innerHTML = html;
+      if (prevConta && selConta.querySelector('option[value="' + prevConta + '"]')) {
+        selConta.value = prevConta;
+      }
+
+      var selCat = document.getElementById("selCat");
+      var prevCat = selCat.value;
+      var cats = (estado.categorias && estado.categorias[tipoAtual === "receita" ? "receita" : "despesa"]) || [];
+      var chtml = '<option value="">Sem categoria</option>';
+      cats.forEach(function (c) {
+        chtml += '<option value="' + c.id + '">' + esc(c.nome) + "</option>";
+      });
+      selCat.innerHTML = chtml;
+      if (prevCat && selCat.querySelector('option[value="' + prevCat + '"]')) {
+        selCat.value = prevCat;
+      }
+
+      var selObj = document.getElementById("selObjetivo");
+      var prevObj = selObj.value;
+      var ohtml = '<option value="">Nenhum</option>';
+      (estado.objetivos || []).forEach(function (o) {
+        ohtml += '<option value="' + o.id + '">' + esc(o.nome) + "</option>";
+      });
+      selObj.innerHTML = ohtml;
+      if (prevObj && selObj.querySelector('option[value="' + prevObj + '"]')) {
+        selObj.value = prevObj;
+      }
+
+      aoMudarConta();
+    }
+
+    function linhaContaHtml(c, contasAdj) {
+      var saldo = c.saldo_atual + (contasAdj[c.id] || 0);
+      var cls = saldo < 0 ? "val val-exp" : "val";
+      var extra = c.moeda === "USD" && c.saldo_atual_brl != null
+        ? " · ≈ " + fmtMoeda(c.saldo_atual_brl, "BRL")
+        : (!c.entra_saldo_liquido ? " · fora do líquido" : "");
+      return (
+        '<div class="row">' +
+          '<span class="dot" style="background:' + esc(c.cor || "#1E40AF") + '"></span>' +
+          '<div class="row-main">' +
+            '<div class="row-title">' + esc(c.nome) + "</div>" +
+            '<div class="row-sub">' + esc(c.tipo === "investimento" ? "Investimento" : "Conta corrente") + esc(extra) + "</div>" +
+          "</div>" +
+          '<div class="' + cls + '">' + fmtMoeda(saldo, c.moeda) + "</div>" +
+        "</div>"
+      );
+    }
+
+    function valorPrimeiraOcorrencia(p) {
+      if (p.repetir === "parcelada" && p.parcelas >= 2) {
+        return Math.floor(p.valor / p.parcelas) + (p.valor % p.parcelas);
+      }
+      return p.valor;
+    }
+
+    function etiquetaPendente(p) {
+      var tags = [];
+      if (p.tipo === "transferencia") tags.push("Transf.");
+      if (p.repetir === "parcelada" && p.parcelas >= 2) tags.push(p.parcelas + "x");
+      else if (p.repetir === "repetida" && p.parcelas >= 2) tags.push("Rep. " + p.parcelas + "x");
+      else if (p.repetir === "fixa") tags.push("Fixa");
+      if (p.efetivado === false) tags.push("Pendente");
+      if (p.ignorar) tags.push("Ignorada");
+      return tags.map(function (t) { return '<span class="badge">' + esc(t) + "</span>"; }).join("");
+    }
+
+    function renderizar() {
+      if (!estado) return;
+      document.getElementById("carregando").classList.add("hidden");
+      abrirAba(abaAtual);
+
+      var g = estado.gerado_em || "";
+      document.getElementById("stamp").textContent = g
+        ? "Atualizado em " + fmtDataCurta(g) + " às " + g.slice(11, 16)
+        : "Sincronizado";
+
+      // Prévia em tempo real com pendentes da fila
+      var contasAdj = {};
+      var cartoesFaturaAdj = {};
+      var cartoesLimiteAdj = {};
+      var deltaLiquido = 0;
+      var deltaPrevisto = 0;
+      var totalCartoesMesPend = 0;
+      var contaPorId = {};
+      var cartaoPorId = {};
+      (estado.contas || []).forEach(function (c) { contaPorId[c.id] = c; contasAdj[c.id] = 0; });
+      (estado.cartoes || []).forEach(function (c) {
+        cartaoPorId[c.id] = c;
+        cartoesFaturaAdj[c.id] = 0;
+        cartoesLimiteAdj[c.id] = 0;
+      });
+
+      pendentes.forEach(function (p) {
+        if (p.ignorar) return;
+        var val1 = valorPrimeiraOcorrencia(p);
+        var ef = p.efetivado !== false;
+
+        if (p.tipo === "transferencia") {
+          var orig = contaPorId[p.conta_id];
+          var dest = contaPorId[p.conta_destino_id];
+          if (orig) {
+            if (ef) contasAdj[orig.id] -= val1;
+            if (orig.entra_saldo_liquido && orig.moeda === "BRL") {
+              if (ef) deltaLiquido -= val1;
+              deltaPrevisto -= val1;
+            }
+          }
+          if (dest) {
+            if (ef) contasAdj[dest.id] += val1;
+            if (dest.entra_saldo_liquido && dest.moeda === "BRL") {
+              if (ef) deltaLiquido += val1;
+              deltaPrevisto += val1;
+            }
+          }
+        } else if (contaPorId[p.conta_id]) {
+          var delta = p.tipo === "receita" ? val1 : -val1;
+          var conta = contaPorId[p.conta_id];
+          if (ef) contasAdj[conta.id] += delta;
+          if (conta.entra_saldo_liquido && conta.moeda === "BRL") {
+            if (ef) deltaLiquido += delta;
+            deltaPrevisto += delta;
+          }
+        } else if (cartaoPorId[p.conta_id]) {
+          var cartao = cartaoPorId[p.conta_id];
+          var fp = cartao.fatura_pendente || cartao.fatura_aberta || {};
+          var ab = cartao.fatura_aberta || {};
+          var limiteDelta = p.repetir === "repetida" && p.parcelas >= 2 ? p.valor * p.parcelas : p.valor;
+          cartoesLimiteAdj[cartao.id] += limiteDelta;
+          var entraFaturaPend = p.fatura_competencia
+            ? p.fatura_competencia === fp.competencia
+            : (fp.competencia === ab.competencia && (!fp.fechamento || p.data <= fp.fechamento));
+          if (entraFaturaPend && fp.status_chave !== "paga") {
+            cartoesFaturaAdj[cartao.id] += val1;
+            if (cartao.moeda === "BRL") {
+              totalCartoesMesPend += val1;
+            }
+          }
+        }
+      });
+
+      var banner = document.getElementById("bannerFila");
+      if (pendentes.length) {
+        banner.textContent = pendentes.length + " lançamento(s) na fila aguardando o PC sincronizar (já refletidos abaixo).";
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
+
+      var rm = estado.resumo_mes || {};
+      var baseCartoes = rm.total_cartoes_pendentes != null ? rm.total_cartoes_pendentes : (rm.total_cartoes_mes || 0);
+      document.getElementById("heroSaldo").textContent = fmtMoeda((rm.saldo_liquido_atual || 0) + deltaLiquido, "BRL");
+      document.getElementById("heroPrevisto").textContent = fmtMoeda((rm.saldo_liquido_previsto || 0) + deltaPrevisto, "BRL");
+      document.getElementById("heroCartoes").textContent = fmtMoeda(baseCartoes + totalCartoesMesPend, "BRL");
+
+      // Contas: líquidas visíveis; fora do saldo escondidas por padrão
+      var contas = estado.contas || [];
+      var liquidas = contas.filter(function (c) { return c.entra_saldo_liquido; });
+      var fora = contas.filter(function (c) { return !c.entra_saldo_liquido; });
+      document.getElementById("listaContas").innerHTML = liquidas.length
+        ? liquidas.map(function (c) { return linhaContaHtml(c, contasAdj); }).join("")
+        : '<div class="row-sub">Nenhuma conta no saldo líquido.</div>';
+      document.getElementById("listaContasFora").innerHTML = fora.map(function (c) { return linhaContaHtml(c, contasAdj); }).join("");
+      atualizarBlocoForaSaldo();
+
+      // Melhor cartão hoje
+      var elMelhor = document.getElementById("melhorCartao");
+      var mc = estado.melhor_cartao;
+      if (mc) {
+        var dispMc = (mc.disponivel || 0) - (cartoesLimiteAdj[mc.id] || 0);
+        elMelhor.innerHTML =
+          '<div class="row-main">' +
+            '<div class="best-tag">Melhor cartão hoje</div>' +
+            '<div class="row-title">' + esc(mc.nome) + "</div>" +
+            '<div class="row-sub">Vence ' + fmtDataCurta(mc.vencimento) + " (" + mc.dias + " dias) · Disp.: " + fmtMoeda(dispMc, mc.moeda) + "</div>" +
+          "</div>";
+        elMelhor.classList.remove("hidden");
+      } else {
+        elMelhor.classList.add("hidden");
+      }
+
+      // Cartões: apenas faturas pendentes (não pagas) com valor > 0
+      var htmlCartoes = "";
+      (estado.cartoes || []).forEach(function (c) {
+        var adjF = cartoesFaturaAdj[c.id] || 0;
+        var adjL = cartoesLimiteAdj[c.id] || 0;
+        var fp = c.fatura_pendente || c.fatura_aberta || {};
+        if (fp.status_chave === "paga") return;
+        var totalPend = (fp.total || 0) + adjF;
+        if (totalPend <= 0) return;
+        var disp = (c.disponivel || 0) - adjL;
+        var pct = c.limite > 0 ? Math.max(0, Math.min(100, ((c.limite - disp) / c.limite) * 100)) : 0;
+        htmlCartoes +=
+          '<div class="card-item">' +
+            '<div class="row" style="padding:0;border:none">' +
+              '<div class="row-main">' +
+                '<div class="row-title">' + esc(c.nome) + "</div>" +
+                '<div class="row-sub">' + esc(fp.status || "Pendente") + " · vence " + fmtDataCurta(fp.vencimento) + "</div>" +
+              "</div>" +
+              '<div class="val val-exp">' + fmtMoeda(totalPend, c.moeda) + "</div>" +
+            "</div>" +
+            (c.limite > 0 ? '<div class="bar"><div class="bar-fill" style="width:' + pct.toFixed(1) + '%"></div></div>' : "") +
+            '<div class="row-sub">Disp.: ' + fmtMoeda(disp, c.moeda) + "</div>" +
+          "</div>";
+      });
+      document.getElementById("listaCartoes").innerHTML = htmlCartoes || '<div class="row-sub">Nenhuma fatura pendente.</div>';
+
+      // Pendentes na aba Recentes
+      var secP = document.getElementById("secPendentes");
+      if (pendentes.length) {
+        secP.classList.remove("hidden");
+        var nomesConta = {};
+        (estado.contas || []).forEach(function (c) { nomesConta[c.id] = { nome: c.nome, moeda: c.moeda }; });
+        (estado.cartoes || []).forEach(function (c) { nomesConta[c.id] = { nome: c.nome, moeda: c.moeda }; });
+        var htmlP = "";
+        pendentes.forEach(function (p) {
+          var info = nomesConta[p.conta_id] || { nome: "Conta #" + p.conta_id, moeda: "BRL" };
+          var destInfo = p.conta_destino_id ? nomesConta[p.conta_destino_id] : null;
+          var rotaConta = destInfo ? info.nome + " → " + destInfo.nome : info.nome;
+          var valCls = p.tipo === "transferencia" ? "val-trf" : (p.tipo === "receita" ? "val-inc" : "val-exp");
+          var valMostrado = p.tipo === "despesa" ? -p.valor : p.valor;
+          htmlP +=
+            '<div class="row">' +
+              '<div class="row-main">' +
+                '<div class="row-title">' + esc(p.descricao) + etiquetaPendente(p) + "</div>" +
+                '<div class="row-sub">' + fmtDataBR(p.data) + " · " + esc(rotaConta) + "</div>" +
+              "</div>" +
+              '<div class="val ' + valCls + '">' + fmtMoeda(valMostrado, info.moeda) + "</div>" +
+              '<button type="button" class="btn-cancel" data-cancel-id="' + esc(p.id) + '">Cancelar</button>' +
+            "</div>";
+        });
+        document.getElementById("listaPendentes").innerHTML = htmlP;
+      } else {
+        secP.classList.add("hidden");
+      }
+
+      // Últimos lançamentos
+      var htmlR = "";
+      (estado.ultimos_lancamentos || []).forEach(function (l) {
+        var cls = l.valor >= 0 ? "val val-inc" : "val val-exp";
+        htmlR +=
+          '<div class="row">' +
+            '<div class="row-main">' +
+              '<div class="row-title">' + esc(l.descricao) + "</div>" +
+              '<div class="row-sub">' + fmtDataBR(l.data) + " · " + esc(l.conta_nome) + (l.categoria_nome ? " · " + esc(l.categoria_nome) : "") + "</div>" +
+            "</div>" +
+            '<div class="' + cls + '">' + fmtMoeda(l.valor, l.moeda || "BRL") + "</div>" +
+          "</div>";
+      });
+      document.getElementById("listaRecentes").innerHTML = htmlR || '<div class="row-sub">Nenhum lançamento ainda.</div>';
+
+      popularSelects();
+    }
+
+    function carregar() {
+      var btn = document.getElementById("btnRefresh");
+      btn.disabled = true;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          btn.disabled = false;
+          limparAvisoErro();
+          estado = res.estado;
+          pendentes = res.pendentes || [];
+          renderizar();
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          document.getElementById("carregando").classList.add("hidden");
+          mostrarAviso((err && err.message) || "Não foi possível carregar os dados.", true);
+        })
+        .obterDados();
+    }
+
+    function resetarFormAposEnvio() {
+      valorCentavos = 0;
+      document.getElementById("inpValor").value = "";
+      document.getElementById("inpDesc").value = "";
+      document.getElementById("inpTags").value = "";
+      document.getElementById("inpObs").value = "";
+      document.getElementById("chkEfetivado").checked = true;
+      document.getElementById("chkIgnorar").checked = false;
+      document.getElementById("inpParcelas").value = "2";
+      document.getElementById("selIntervaloRep").value = "1";
+      document.getElementById("selRegra").value = "mensal";
+      document.getElementById("inpIntervaloFixa").value = "1";
+      document.getElementById("selUnidadeFixa").value = "mes";
+      document.querySelectorAll("#grupoDias .day-btn").forEach(function (b) { b.classList.remove("active"); });
+      document.querySelector('input[name="fimTipo"][value="nunca"]').checked = true;
+      document.getElementById("inpFimData").value = "";
+      document.getElementById("inpFimVezes").value = "";
+      if (document.getElementById("selFatura").options.length) document.getElementById("selFatura").selectedIndex = 0;
+      if (document.getElementById("selCaixinha").options.length) document.getElementById("selCaixinha").selectedIndex = 0;
+      if (document.getElementById("selObjetivo").options.length) document.getElementById("selObjetivo").selectedIndex = 0;
+      mudarRepetir("nao");
+    }
+
+    function enviarLancamento(ev) {
+      ev.preventDefault();
+      if (valorCentavos <= 0) {
+        mostrarAviso("Informe um valor maior que zero.", true);
+        return;
+      }
+      var ehCartao = contaSelecionadaEhCartao();
+      var catVal = tipoAtual === "transferencia" ? "" : document.getElementById("selCat").value;
+      var cxVal = ehCartao ? "" : document.getElementById("selCaixinha").value;
+      var objVal = ehCartao ? "" : document.getElementById("selObjetivo").value;
+      var fatVal = ehCartao ? document.getElementById("selFatura").value : "";
+
+      var payload = {
+        tipo: tipoAtual,
+        conta_id: Number(document.getElementById("selConta").value),
+        conta_destino_id: tipoAtual === "transferencia" ? Number(document.getElementById("selDestino").value) : null,
+        valor: valorCentavos,
+        descricao: document.getElementById("inpDesc").value.trim(),
+        categoria_id: catVal ? Number(catVal) : null,
+        data: document.getElementById("inpData").value,
+        efetivado: document.getElementById("chkEfetivado").checked,
+        ignorar: document.getElementById("chkIgnorar").checked,
+        repetir: repetirAtual,
+        parcelas: 1,
+        intervalo: 1,
+        unidade: "mes",
+        dias_semana: [],
+        fim_data: null,
+        fim_vezes: null,
+        fatura_competencia: fatVal || null,
+        tags: document.getElementById("inpTags").value.trim(),
+        observacao: document.getElementById("inpObs").value.trim() || null,
+        caixinha_id: cxVal ? Number(cxVal) : null,
+        meta_id: objVal ? Number(objVal) : null
+      };
+
+      if (repetirAtual === "parcelada" || repetirAtual === "repetida") {
+        var n = parseInt(document.getElementById("inpParcelas").value, 10);
+        if (!n || n < 2 || n > 120) {
+          mostrarAviso("Informe entre 2 e 120 parcelas/vezes.", true);
+          return;
+        }
+        payload.parcelas = n;
+        if (repetirAtual === "repetida") {
+          payload.intervalo = parseInt(document.getElementById("selIntervaloRep").value, 10) || 1;
+        }
+      } else if (repetirAtual === "fixa") {
+        var regra = document.getElementById("selRegra").value;
+        payload.unidade = unidadeFixaEfetiva();
+        payload.intervalo = regra === "custom" ? (parseInt(document.getElementById("inpIntervaloFixa").value, 10) || 1) : 1;
+        if (payload.unidade === "semana") {
+          document.querySelectorAll("#grupoDias .day-btn.active").forEach(function (b) {
+            payload.dias_semana.push(Number(b.getAttribute("data-dia")));
+          });
+        }
+        var ft = (document.querySelector('input[name="fimTipo"]:checked') || {}).value || "nunca";
+        if (ft === "data") {
+          payload.fim_data = document.getElementById("inpFimData").value || null;
+          if (!payload.fim_data) {
+            mostrarAviso("Informe a data de término da recorrência.", true);
+            return;
+          }
+        } else if (ft === "vezes") {
+          var fv = parseInt(document.getElementById("inpFimVezes").value, 10);
+          if (!fv || fv < 1 || fv > 120) {
+            mostrarAviso("Informe quantas ocorrências (1 a 120).", true);
+            return;
+          }
+          payload.fim_vezes = fv;
+        }
+      }
+
+      var btn = document.getElementById("btnSalvar");
+      btn.disabled = true;
+      btn.textContent = "Salvando…";
+
+      google.script.run
+        .withSuccessHandler(function (criado) {
+          btn.disabled = false;
+          btn.textContent = "Salvar lançamento";
+          pendentes.unshift(criado);
+          resetarFormAposEnvio();
+          abaAtual = "inicio";
+          renderizar();
+          mostrarAviso("Lançamento salvo na fila (será importado quando o PC abrir o app).", false);
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.textContent = "Salvar lançamento";
+          mostrarAviso((err && err.message) || "Erro ao salvar lançamento.", true);
+        })
+        .lancar(payload);
+    }
+
+    function cancelarItem(id, btnEl) {
+      if (!id) return;
+      if (!confirm("Cancelar este lançamento pendente?")) return;
+      if (btnEl) btnEl.disabled = true;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          pendentes = pendentes.filter(function (p) { return p.id !== id; });
+          renderizar();
+          mostrarAviso(res && res.removido === false
+            ? "Este lançamento já havia sido absorvido pelo PC."
+            : "Lançamento pendente cancelado.", false);
+        })
+        .withFailureHandler(function (err) {
+          if (btnEl) btnEl.disabled = false;
+          mostrarAviso((err && err.message) || "Não foi possível cancelar.", true);
+        })
+        .cancelarPendente(id);
+    }
+
+    document.getElementById("listaPendentes").addEventListener("click", function (ev) {
+      var btn = ev.target.closest("[data-cancel-id]");
+      if (!btn || btn.disabled) return;
+      cancelarItem(btn.getAttribute("data-cancel-id"), btn);
+    });
+
+    document.getElementById("grupoDias").addEventListener("click", function (ev) {
+      var btn = ev.target.closest(".day-btn");
+      if (!btn) return;
+      btn.classList.toggle("active");
+    });
+
+    // Máscara de centavos no campo Valor (limite de 11 dígitos = R$ 999.999.999,99)
+    document.getElementById("inpValor").addEventListener("input", function (ev) {
+      var digitos = ev.target.value.replace(/\D/g, "").slice(0, 11);
+      if (!digitos) {
+        valorCentavos = 0;
+        ev.target.value = "";
+        atualizarPreviewParcela();
+        return;
+      }
+      valorCentavos = parseInt(digitos, 10);
+      ev.target.value = (valorCentavos / 100).toLocaleString("pt-BR", {
+        minimumFractionDigits: 2, maximumFractionDigits: 2
+      });
+      atualizarPreviewParcela();
+    });
+
+    definirData(0);
+    carregar();
+  </script>
+</body>
+</html>

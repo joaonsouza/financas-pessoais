@@ -118,6 +118,8 @@ def test_tela_mostra_o_pendente_e_marca_como_pago(client, db):
     db.commit()
     html = client.get("/investimentos/darf").text
     assert "R$ 30,00" in html and "a pagar" in html and "6015" in html and "30/04/2026" in html
+    assert "Como preencher no Sicalc" in html and "Período de Apuração" in html and "30,00" in html
+    assert "sicalc.receita.fazenda.gov.br" in html
     assert "/investimentos/darf" in client.get("/investimentos").text            # link na tela da carteira
     r = client.post("/investimentos/darf/2026-03/6015/pago", follow_redirects=False)
     assert r.status_code == 303

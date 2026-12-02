@@ -27,7 +27,7 @@ ISENCAO_CRIPTO = 3_500_000
 MINIMO_GUIA = 1000
 CODIGO_BOLSA, CODIGO_CRIPTO = "6015", "4600"
 ROTULOS = {CODIGO_BOLSA: "Bolsa (ações, ETFs, FIIs)", CODIGO_CRIPTO: "Cripto"}
-SICALC = "https://sicalc.receita.economia.gov.br/sicalc/principal"
+SICALC = "https://sicalc.receita.fazenda.gov.br/sicalc/principal"
 _SUFIXOS_BDR = ("32", "33", "34", "35", "39")
 
 

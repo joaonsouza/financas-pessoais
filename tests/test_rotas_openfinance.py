@@ -1,4 +1,4 @@
-"""Telas do Open Finance: aba em Configurações, sincronização por conta em Importar e selo no dashboard."""
+"""Telas do Open Finance (cartões): aba em Configurações, sincronização em Importar e selo no dashboard."""
 from datetime import date
 
 import pytest
@@ -6,7 +6,9 @@ from sqlalchemy import func, select
 
 from app.models import Conta, Lancamento
 from app.services.openfinance.pluggy import KEYRING_ID, KEYRING_SEGREDO, KEYRING_SERVICO
-from app.services.openfinance.sincronizar import adicionar_item, registrar_sincronizacao
+from app.services.openfinance.sincronizar import (
+    adicionar_item, conta_ignorada, registrar_sincronizacao, vinculos_pluggy,
+)
 from app.web.templating import templates
 from tests.conftest import HOJE_TESTE
 from tests.factories import nova_conta, novo_cartao
@@ -14,15 +16,13 @@ from tests.test_openfinance_sincronizar import cliente_fake
 
 
 @pytest.fixture(autouse=True)
-def _app_configurado(db, monkeypatch):
-    """Sem nenhuma conta, o app redireciona para o setup: cria uma antes de cada teste.
-    As telas do Open Finance ficam desligadas por padrão; aqui são ligadas para serem testadas."""
-    monkeypatch.setitem(templates.env.globals, "open_finance_ativo", True)
+def _app_configurado(db):
+    """Sem nenhuma conta, o app redireciona para o setup: cria uma antes de cada teste."""
     nova_conta(db, "Conta Base")
     db.commit()
 
 
-def test_open_finance_fica_escondido_por_padrao(client, db, keyring_falso, app_teste, monkeypatch):
+def test_open_finance_pode_ser_desligado_por_flag(client, db, keyring_falso, app_teste, monkeypatch):
     monkeypatch.setitem(templates.env.globals, "open_finance_ativo", False)
     _configurar(db, keyring_falso, app_teste)
     registrar_sincronizacao(db, "acc-x", HOJE_TESTE)
@@ -50,7 +50,8 @@ def _token_grupo(resposta) -> str:
 def test_aba_mostra_passos_e_guarda_chaves_sem_exibir_o_segredo(client, keyring_falso):
     html = client.get("/configuracoes?aba=openfinance").text
     assert "meu.pluggy.ai" in html and "dashboard.pluggy.ai" in html and "Nenhuma chave guardada." in html
-    r = client.post("/configuracoes/openfinance/chaves", data={"client_id": "00000000-0000-4000-8000-00000000abcd", "client_secret": "super-segredo"},
+    r = client.post("/configuracoes/openfinance/chaves",
+                    data={"client_id": "00000000-0000-4000-8000-00000000abcd", "client_secret": "super-segredo"},
                     follow_redirects=False)
     assert r.status_code == 303
     assert keyring_falso[(KEYRING_SERVICO, KEYRING_SEGREDO)] == "super-segredo"
@@ -111,50 +112,74 @@ def test_sincronizar_sem_configuracao(client):
     assert r.status_code == 422 and "Configure as chaves" in r.text
 
 
-def test_fluxo_vincular_confirmar_uma_e_todas_sem_duplicar(client, db, app_teste, keyring_falso):
+def test_fluxo_vincular_confirmar_sem_duplicar_e_preserva_id_arquivo(client, db, app_teste, keyring_falso):
     corrente = nova_conta(db, "Corrente")
     cartao = novo_cartao(db, "Cartão", pagadora=corrente, fechamento=8, vencimento=15)
+    cartao.identificador_externo = "1905"
     _configurar(db, keyring_falso, app_teste)
     token = _token_grupo(client.post("/importar/sincronizar", follow_redirects=False))
     pagina = client.get(f"/importar/sincronizacao/{token}")
     assert pagina.status_code == 200
-    assert "Conta Corrente Ficticia" in pagina.text and "Cartao Ficticio Gold" in pagina.text
-    assert "Qual conta do app é esta?" in pagina.text and "Qual cartão do app é esta?" in pagina.text
+    assert "Cartao Ficticio Gold" in pagina.text
+    assert "Conta Corrente Ficticia" not in pagina.text  # só cartões
+    assert "Qual cartão do app é este?" in pagina.text
     assert "Confirmar todas" not in pagina.text  # nada vinculado ainda
 
-    # vincula o cartão e confirma só ele
-    r = client.post(f"/importar/sincronizacao/{token}/1/vincular", data={"conta_id": str(cartao.id)}, follow_redirects=False)
+    # vincula o cartão e confirma
+    r = client.post(f"/importar/sincronizacao/{token}/0/vincular", data={"conta_id": str(cartao.id)}, follow_redirects=False)
     assert r.status_code == 303
     pagina = client.get(f"/importar/sincronizacao/{token}")
-    assert "3 transações" in pagina.text and "Confirmar todas" in pagina.text
-    client.post(f"/importar/sincronizacao/{token}/1/confirmar")
+    assert "4 novas" in pagina.text and "Confirmar todas" in pagina.text
+    client.post(f"/importar/sincronizacao/{token}/0/confirmar")
     db.expire_all()
-    assert db.get(Conta, cartao.id).identificador_externo == "pluggy:acc-cartao-0001"  # vínculo gravado
+    assert vinculos_pluggy(db)["acc-cartao-0001"] == cartao.id
+    assert db.get(Conta, cartao.id).identificador_externo == "1905"  # preservado!
     assert db.scalar(select(func.count(Lancamento.id)).where(Lancamento.conta_id == cartao.id,
-                                                               Lancamento.status == "efetivado")) == 3
-    assert "Importada: 3 novas" in client.get(f"/importar/sincronizacao/{token}").text
-
-    # vincula e confirma a corrente com "confirmar todas"
-    client.post(f"/importar/sincronizacao/{token}/0/vincular", data={"conta_id": str(corrente.id)})
-    client.post(f"/importar/sincronizacao/{token}/confirmar-todas")
-    db.expire_all()
-    assert db.get(Conta, corrente.id).identificador_externo == "pluggy:acc-corrente-0001"
+                                                               Lancamento.status == "efetivado")) == 4
+    assert "Importada: 4 novas" in client.get(f"/importar/sincronizacao/{token}").text
     total = db.scalar(select(func.count(Lancamento.id)))
 
-    # a tela inicial e uma nova sincronização: tudo duplicado, nada novo
+    # nova sincronização: já vinculado, tudo duplicado, nada novo
     novo = _token_grupo(client.post("/importar/sincronizar", follow_redirects=False))
     pag = client.get(f"/importar/sincronizacao/{novo}").text
-    assert "Qual conta do app" not in pag and "já importadas" in pag
+    assert "Qual cartão do app" not in pag and "4 já importadas" in pag
     client.post(f"/importar/sincronizacao/{novo}/confirmar-todas")
     db.expire_all()
     assert db.scalar(select(func.count(Lancamento.id))) == total
+
+
+def test_ignorar_e_reativar_cartao_na_sync_e_em_configuracoes(client, db, app_teste, keyring_falso):
+    _configurar(db, keyring_falso, app_teste)
+    token = _token_grupo(client.post("/importar/sincronizar", follow_redirects=False))
+    r = client.post(f"/importar/sincronizacao/{token}/0/ignorar", follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert conta_ignorada(db, "acc-cartao-0001")
+    html = client.get(f"/importar/sincronizacao/{token}").text
+    assert "Cartões ignorados" in html and "Reativar" in html
+
+    # também aparece em Configurações › Open Finance
+    cfg = client.get("/configuracoes?aba=openfinance").text
+    assert "Cartao Ficticio Gold" in cfg and "Ignorado na sincronização" in cfg
+
+    # reativar pela tela de sincronização
+    client.post(f"/importar/sincronizacao/{token}/0/reativar", follow_redirects=False)
+    db.expire_all()
+    assert not conta_ignorada(db, "acc-cartao-0001")
+    assert "Qual cartão do app é este?" in client.get(f"/importar/sincronizacao/{token}").text
+
+    # desvincular pela tela de Configurações
+    client.post(f"/importar/sincronizacao/{token}/0/ignorar", follow_redirects=False)
+    client.post("/configuracoes/openfinance/vinculos/remover", data={"account_id": "acc-cartao-0001"})
+    db.expire_all()
+    assert not conta_ignorada(db, "acc-cartao-0001")
 
 
 def test_revisao_individual_registra_sincronizacao_e_vinculo(client, db, app_teste, keyring_falso):
     cartao = novo_cartao(db, "Cartão", pagadora=nova_conta(db, "Corrente"), fechamento=8, vencimento=15)
     _configurar(db, keyring_falso, app_teste)
     token = _token_grupo(client.post("/importar/sincronizar", follow_redirects=False))
-    client.post(f"/importar/sincronizacao/{token}/1/vincular", data={"conta_id": str(cartao.id)})
+    client.post(f"/importar/sincronizacao/{token}/0/vincular", data={"conta_id": str(cartao.id)})
     pagina = client.get(f"/importar/sincronizacao/{token}").text
     link = pagina.split('href="/importar/')[1].split('"')[0]
     revisao = client.get(f"/importar/{link}")
@@ -164,7 +189,7 @@ def test_revisao_individual_registra_sincronizacao_e_vinculo(client, db, app_tes
     r = client.post(f"/importar/{link}/confirmar", data=marcadas, follow_redirects=False)
     assert r.status_code == 303
     db.expire_all()
-    assert db.get(Conta, cartao.id).identificador_externo == "pluggy:acc-cartao-0001"
+    assert vinculos_pluggy(db)["acc-cartao-0001"] == cartao.id
     html = client.get("/").text
     assert "Última sincronização: hoje" in html
 
@@ -192,6 +217,9 @@ def test_erro_de_rede_na_sincronizacao(client, db, app_teste, keyring_falso):
 # ---------- Dashboard ----------
 
 def test_selo_do_dashboard(client, db):
+    from app.models import set_config
+    from app.services.openfinance.sincronizar import CHAVE_PENDENCIAS_AUTO
+
     assert "Última sincronização" not in client.get("/").text
     adicionar_item(db, "item-1")
     db.commit()
@@ -201,3 +229,18 @@ def test_selo_do_dashboard(client, db):
     html = client.get("/").text
     assert "Última sincronização: há 3 dias" in html and 'href="/importar"' in html
     assert HOJE_TESTE == date(2026, 10, 5)
+    set_config(db, CHAVE_PENDENCIAS_AUTO, ["Cartão X: cartão ainda não vinculado"])
+    db.commit()
+    assert "revisão pendente" in client.get("/").text
+
+
+def test_toggle_sincronizacao_automatica(client, db):
+    from app.services.openfinance.sincronizar import auto_sync_ativo
+
+    assert auto_sync_ativo(db)
+    client.post("/configuracoes/openfinance/auto", data={})
+    db.expire_all()
+    assert not auto_sync_ativo(db)
+    client.post("/configuracoes/openfinance/auto", data={"ativo": "1"})
+    db.expire_all()
+    assert auto_sync_ativo(db)

@@ -36,7 +36,7 @@
   {% set cores_estado = {"ok": "bg-income/15 text-income", "aviso": "bg-warning/15 text-warning", "vazio": "bg-page text-ink-muted"} %}
   {% set icones_estado = {"ok": "check", "aviso": "alert-triangle", "vazio": "circle-dashed"} %}
   <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-    {% for c in visao %}
+    {% for c in visao if c.aba != "openfinance" or open_finance_ativo %}
     <a href="?aba={{ c.aba }}" class="{{ cartao_css }} p-5 flex items-start gap-3 hover:border-primary/40 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30">
       <span class="size-11 rounded-full shrink-0 flex items-center justify-center bg-primary-soft text-primary"><i data-lucide="{{ c.icone }}" class="size-5"></i></span>
       <div class="flex-1 min-w-0 text-sm">
@@ -236,13 +236,13 @@
 
 {% elif aba == "openfinance" and open_finance_ativo %}
   <section class="{{ cartao_css }} p-5 space-y-3 text-sm mb-6">
-    <h2 class="font-semibold">Como conectar</h2>
+    <h2 class="font-semibold">Como conectar (cartões de crédito)</h2>
     <ol class="list-decimal pl-5 space-y-2 text-ink-muted">
-      <li>No <a href="https://meu.pluggy.ai" target="_blank" rel="noopener" class="text-primary underline">Meu Pluggy</a>, conecte Nubank, Itaú, C6 e Mercado Pago pelo fluxo oficial do Open Finance.</li>
+      <li>No <a href="https://meu.pluggy.ai" target="_blank" rel="noopener" class="text-primary underline">Meu Pluggy</a>, conecte seus bancos (ex.: Itaú e Nubank) pelo fluxo oficial do Open Finance.</li>
       <li>No <a href="https://dashboard.pluggy.ai" target="_blank" rel="noopener" class="text-primary underline">painel da Pluggy</a>, crie uma aplicação e copie o <strong>Client ID</strong> e o <strong>Client Secret</strong>.</li>
       <li>Cole as chaves abaixo e adicione o <strong>ID de cada item</strong> (cada conexão do Meu Pluggy).</li>
     </ol>
-    <p class="text-ink-muted">O app só lê dados. As chaves ficam no cofre de credenciais do Windows e não são mostradas de novo.</p>
+    <p class="text-ink-muted">Sincroniza apenas cartões de crédito (faturas abertas e fechadas), sem mexer nos arquivos OFX/PDF/XLSX. O app só lê dados e guarda as chaves no cofre do Windows.</p>
   </section>
   <section class="{{ cartao_css }} p-5 space-y-4 text-sm mb-6">
     <h2 class="font-semibold">Chaves da Pluggy</h2>
@@ -297,6 +297,49 @@
     </form>
     <form method="post" action="/configuracoes/openfinance/testar"><button class="{{ botao }}"><i data-lucide="plug-zap" class="size-4"></i>Testar conexão</button></form>
   </section>
+  <section class="{{ cartao_css }} p-5 space-y-3 text-sm mt-6">
+    <h2 class="font-semibold">Sincronização automática</h2>
+    <p class="text-ink-muted">Roda em segundo plano a cada 6 horas (e ao abrir o app) e aplica automaticamente cartões já vinculados quando não houver nada crítico para confirmar. Se algum cartão tiver pagamento ambíguo, aviso ou não estiver vinculado, fica aguardando sua revisão em Importar.</p>
+    <form method="post" action="/configuracoes/openfinance/auto" class="flex flex-wrap items-center gap-3">
+      <label class="flex items-center gap-2 min-h-11 cursor-pointer">
+        <input type="checkbox" name="ativo" value="1" {% if of_auto_ativo %}checked{% endif %} class="{{ check_css }}">
+        Ativar sincronização automática
+      </label>
+      <button class="{{ botao }}"><i data-lucide="check" class="size-4"></i>Salvar</button>
+    </form>
+    {% if of_ultima_auto %}
+      <p class="text-ink-muted">Última verificação automática: {{ of_ultima_auto.strftime("%d/%m/%Y %H:%M") }}</p>
+    {% endif %}
+    {% if of_pendencias %}
+      <div role="alert" class="rounded-xl bg-warning/10 border border-warning/30 text-warning px-4 py-3 space-y-1">
+        <div class="font-medium">Aguardando revisão manual em <a href="/importar" class="underline">Importar</a>:</div>
+        <ul class="list-disc pl-5">{% for p in of_pendencias %}<li>{{ p }}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+  </section>
+  {% if of_vinculos %}
+    <section class="{{ cartao_css }} p-5 space-y-4 text-sm mt-6">
+      <h2 class="font-semibold">Cartões vinculados e ignorados</h2>
+      <ul class="divide-y divide-line">
+        {% for v in of_vinculos %}
+          <li class="py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div class="flex-1 min-w-48">
+              <div class="font-medium">{{ v.nome_pluggy }}</div>
+              {% if v.ignorado %}
+                <div class="text-ink-muted">Ignorado na sincronização</div>
+              {% else %}
+                <div class="text-income">Vinculado a {{ v.conta_nome }}</div>
+              {% endif %}
+            </div>
+            <form method="post" action="/configuracoes/openfinance/vinculos/remover">
+              <input type="hidden" name="account_id" value="{{ v.account_id }}">
+              <button class="{{ botao_perigo }}"><i data-lucide="unlink" class="size-4"></i>{{ "Reativar" if v.ignorado else "Desvincular" }}</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
 
 {% elif aba == "backup" %}
   <section class="{{ cartao_css }} p-5 space-y-4 text-sm">
@@ -322,6 +365,34 @@
       {% endfor %}
     </ul>
   </section>
+  {% if mobile %}
+  <section class="{{ cartao_css }} p-5 space-y-4 text-sm mt-6">
+    <div class="flex items-center gap-2">
+      <i data-lucide="smartphone" class="size-5 text-primary"></i>
+      <h2 class="font-semibold text-base">App mobile (Google Drive)</h2>
+    </div>
+    <p class="text-ink-muted">Sincroniza automaticamente a cada 2 minutos enquanto o app estiver aberto: importa lançamentos da fila do celular e atualiza o <span class="font-mono">estado.json</span>.</p>
+    <p class="text-ink-muted">Pasta: <span class="font-mono break-all">{{ mobile.pasta }}</span></p>
+    {% if not mobile.ativo %}
+      <p class="text-warning flex items-center gap-1.5"><i data-lucide="alert-triangle" class="size-4"></i>Pasta do Google Drive não encontrada neste computador.</p>
+    {% else %}
+      <p class="text-ink-muted">
+        {% if mobile.atualizado_em %}
+          Última atualização no Drive: <strong>{{ mobile.atualizado_em.strftime("%d/%m/%Y %H:%M") }}</strong>
+        {% else %}
+          Ainda não sincronizado.
+        {% endif %}
+        {% if mobile.pendentes_fila %} · <strong>{{ mobile.pendentes_fila }}</strong> na fila aguardando importação{% endif %}
+      </p>
+    {% endif %}
+    {% if mobile.erro %}
+      <div role="alert" class="rounded-xl bg-warning/10 border border-warning/30 text-warning px-4 py-3">Último erro na fila mobile: {{ mobile.erro }}</div>
+    {% endif %}
+    <form method="post" action="/configuracoes/mobile/sincronizar">
+      <button class="{{ botao }}"><i data-lucide="refresh-cw" class="size-4"></i>Sincronizar celular agora</button>
+    </form>
+  </section>
+  {% endif %}
 {% endif %}
 </div>
 </div>

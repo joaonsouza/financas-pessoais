@@ -6,6 +6,7 @@
 {% set cartao_css = "bg-card rounded-[20px] border border-line shadow-[0_4px_6px_rgba(0,0,0,0.04)]" %}
 {% set botao = "inline-flex items-center gap-2 bg-primary text-white rounded-xl px-4 h-11 font-medium hover:bg-primary-strong transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
 {% set botao_sec = "inline-flex items-center gap-2 bg-primary-soft text-primary rounded-xl px-4 h-11 font-medium hover:bg-primary-soft/70 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
+{% set botao_sutil = "inline-flex items-center gap-1.5 h-11 px-3 rounded-xl text-ink-muted hover:text-ink hover:bg-page transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
 {% set rotulo_css = "flex flex-col gap-1 text-sm font-medium text-ink-muted" %}
 
 {% if erro %}
@@ -28,14 +29,23 @@
   {% endif %}
 </div>
 
+{% set ativos_lista = [] %}
+{% set ignorados_lista = [] %}
+{% for pc in grupo.pcs %}
+  {% if pc.ignorada %}
+    {% set _ = ignorados_lista.append((loop.index0, pc)) %}
+  {% else %}
+    {% set _ = ativos_lista.append((loop.index0, pc)) %}
+  {% endif %}
+{% endfor %}
+
 <div class="space-y-4">
-  {% for pc in grupo.pcs %}
-    {% set i = loop.index0 %}
+  {% for i, pc in ativos_lista %}
     <section class="{{ cartao_css }} p-5" aria-labelledby="conta-{{ i }}">
       <div class="flex flex-wrap items-start gap-x-6 gap-y-3">
         <div class="min-w-0 flex-1">
-          <h2 id="conta-{{ i }}" class="font-semibold flex items-center gap-2"><i data-lucide="{{ 'credit-card' if pc.tipo == 'cartao' else 'landmark' }}" class="size-5 text-primary"></i><span class="truncate">{{ pc.nome_pluggy }}</span></h2>
-          <div class="text-sm text-ink-muted mt-1">{{ "Cartão" if pc.tipo == "cartao" else "Conta corrente" }}{% if pc.resultado %} · {{ pc.desde|data_br }} a {{ pc.ate|data_br }}{% endif %}{% if pc.conta %} · {{ pc.conta.nome }}{% endif %}</div>
+          <h2 id="conta-{{ i }}" class="font-semibold flex items-center gap-2"><i data-lucide="credit-card" class="size-5 text-primary"></i><span class="truncate">{{ pc.nome_pluggy }}</span></h2>
+          <div class="text-sm text-ink-muted mt-1">Cartão{% if pc.resultado %} · {{ pc.desde|data_br }} a {{ pc.ate|data_br }}{% endif %}{% if pc.conta %} · {{ pc.conta.nome }}{% endif %}</div>
         </div>
         {% if i in grupo.feitas %}
           {% set f = grupo.feitas[i] %}
@@ -44,7 +54,10 @@
           <div role="alert" class="text-sm text-expense flex items-center gap-1.5"><i data-lucide="alert-circle" class="size-4"></i>{{ pc.erro }}</div>
         {% elif pc.proposta %}
           {% set linhas = pc.proposta.linhas %}
-          <div class="text-sm text-ink-muted tabular-nums">{{ linhas|length }} transações · {{ linhas|selectattr("status", "equalto", "duplicada")|list|length }} já importadas</div>
+          {% set n_dup = linhas|selectattr("status", "equalto", "duplicada")|list|length %}
+          {% set n_conc = linhas|selectattr("status", "equalto", "conciliar")|list|length %}
+          {% set n_novas = linhas|length - n_dup - n_conc %}
+          <div class="text-sm text-ink-muted tabular-nums">{{ n_novas }} nova{{ "s" if n_novas != 1 }} · {{ n_conc }} conciliada{{ "s" if n_conc != 1 }} · {{ n_dup }} já importada{{ "s" if n_dup != 1 }}</div>
           {% if ativos.get(i) %}
             <div class="flex flex-wrap items-center gap-2">
               <a href="/importar/{{ grupo.tokens[i] }}" class="{{ botao_sec }}"><i data-lucide="list-checks" class="size-4"></i>Revisar</a>
@@ -56,15 +69,20 @@
             <span class="text-sm text-ink-muted">Concluída ou expirada.</span>
           {% endif %}
         {% else %}
-          <form method="post" action="/importar/sincronizacao/{{ token }}/{{ i }}/vincular" class="flex flex-wrap items-end gap-3">
-            <label class="{{ rotulo_css }}">Qual {{ "cartão" if pc.tipo == "cartao" else "conta" }} do app é esta?
-              <select name="conta_id" required class="{{ campo }} min-w-56">
-                <option value="">Escolha…</option>
-                {% for c in pc.candidatas %}<option value="{{ c.id }}">{{ c.nome }}</option>{% endfor %}
-              </select>
-            </label>
-            <button class="{{ botao }}"><i data-lucide="link" class="size-4"></i>Vincular</button>
-          </form>
+          <div class="flex flex-wrap items-end gap-3">
+            <form method="post" action="/importar/sincronizacao/{{ token }}/{{ i }}/vincular" class="flex flex-wrap items-end gap-3">
+              <label class="{{ rotulo_css }}">Qual cartão do app é este?
+                <select name="conta_id" required class="{{ campo }} min-w-56">
+                  <option value="">Escolha…</option>
+                  {% for c in pc.candidatas %}<option value="{{ c.id }}">{{ c.nome }}</option>{% endfor %}
+                </select>
+              </label>
+              <button class="{{ botao }}"><i data-lucide="link" class="size-4"></i>Vincular</button>
+            </form>
+            <form method="post" action="/importar/sincronizacao/{{ token }}/{{ i }}/ignorar">
+              <button class="{{ botao_sutil }}"><i data-lucide="eye-off" class="size-4"></i>Ignorar cartão</button>
+            </form>
+          </div>
         {% endif %}
       </div>
       {% if i in grupo.avisos %}
@@ -74,13 +92,31 @@
         <ul class="mt-3 text-sm text-warning space-y-1">{% for a in pc.proposta.avisos %}<li>{{ a }}</li>{% endfor %}</ul>
       {% endif %}
       {% if not pc.proposta and not pc.erro and not pc.candidatas %}
-        <p class="mt-3 text-sm text-ink-muted">Cadastre {{ "um cartão" if pc.tipo == "cartao" else "uma conta" }} no app para poder vinculá-{{ "lo" if pc.tipo == "cartao" else "la" }}.</p>
+        <p class="mt-3 text-sm text-ink-muted">Cadastre um cartão no app para poder vinculá-lo, ou clique em Ignorar cartão.</p>
       {% elif not pc.proposta and not pc.erro %}
-        <p class="mt-3 text-sm text-ink-muted">Na primeira vez, o app guarda o vínculo e passa a reconhecer esta conta sozinho.</p>
+        <p class="mt-3 text-sm text-ink-muted">O app guarda o vínculo da Pluggy sem alterar o reconhecimento dos seus arquivos OFX/PDF/XLSX.</p>
       {% endif %}
     </section>
   {% else %}
-    <p class="{{ cartao_css }} p-5 text-ink-muted">Nenhuma conta encontrada nos itens configurados.</p>
+    {% if not ignorados_lista %}
+      <p class="{{ cartao_css }} p-5 text-ink-muted">Nenhum cartão de crédito encontrado nos itens configurados.</p>
+    {% endif %}
   {% endfor %}
 </div>
+
+{% if ignorados_lista %}
+  <section class="{{ cartao_css }} p-5 mt-6 text-sm" aria-labelledby="titulo-ignorados">
+    <h2 id="titulo-ignorados" class="font-semibold text-ink-muted mb-3">Cartões ignorados</h2>
+    <ul class="divide-y divide-line">
+      {% for i, pc in ignorados_lista %}
+        <li class="py-2.5 flex flex-wrap items-center gap-3">
+          <span class="flex-1 min-w-48 text-ink-muted">{{ pc.nome_pluggy }}</span>
+          <form method="post" action="/importar/sincronizacao/{{ token }}/{{ i }}/reativar">
+            <button class="{{ botao_sutil }}"><i data-lucide="rotate-ccw" class="size-4"></i>Reativar</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
 {% endblock %}

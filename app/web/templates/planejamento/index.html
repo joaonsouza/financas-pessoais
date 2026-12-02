@@ -360,22 +360,70 @@
     const g = {{ parcelas_grafico|tojson }};
     const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
     const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-    const cor = (i) => g.acima[i] ? css("--c-expense") : (g.passado[i] ? css("--c-ink-muted") : css("--c-primary"));
-    const datasets = [{
-      type: "bar", label: "Parcelas", data: g.valores, borderRadius: 4,
-      backgroundColor: g.valores.map((_, i) => cor(i) + (g.selecionado[i] ? "" : "99")),
-      borderColor: g.valores.map((_, i) => g.selecionado[i] ? css("--c-ink") : "transparent"), borderWidth: 2,
-    }];
+    const NEUTRO = "#64748B";
+    const NEGATIVO = css("--c-expense");
+    const POSITIVO = css("--c-primary");
+    const rTopo = { topLeft: 4, topRight: 4, bottomLeft: 0, bottomRight: 0 };
+    const borda = (i, acima, abaixo) => !g.selecionado[i] ? 0 : { top: acima ? 0 : 2, right: 2, bottom: abaixo ? 0 : 2, left: 2 };
+    const corSel = (i) => g.selecionado[i] ? css("--c-ink") : "transparent";
+    const datasets = [
+      {
+        type: "bar", label: "Em andamento", data: g.em_andamento, stack: "parcelas", order: 2, borderSkipped: false,
+        borderRadius: g.em_andamento.map((_, i) => (g.primeiras[i] > 0 || g.ultimas[i] > 0) ? 0 : rTopo),
+        backgroundColor: g.em_andamento.map((_, i) => NEUTRO + (g.selecionado[i] ? "" : (g.passado[i] ? "55" : "99"))),
+        borderColor: g.em_andamento.map((_, i) => corSel(i)),
+        borderWidth: g.em_andamento.map((_, i) => borda(i, g.primeiras[i] > 0 || g.ultimas[i] > 0, false)),
+      },
+      {
+        type: "bar", label: "Novas (1ª parcela)", data: g.primeiras, stack: "parcelas", order: 2, borderSkipped: false,
+        borderRadius: g.primeiras.map((_, i) => g.ultimas[i] > 0 ? 0 : rTopo),
+        backgroundColor: g.primeiras.map((_, i) => NEGATIVO + (g.selecionado[i] ? "" : (g.passado[i] ? "55" : "99"))),
+        borderColor: g.primeiras.map((_, i) => corSel(i)),
+        borderWidth: g.primeiras.map((_, i) => borda(i, g.ultimas[i] > 0, g.em_andamento[i] > 0)),
+      },
+      {
+        type: "bar", label: "Últimas parcelas", data: g.ultimas, stack: "parcelas", order: 2, borderSkipped: false,
+        borderRadius: rTopo,
+        backgroundColor: g.ultimas.map((_, i) => POSITIVO + (g.selecionado[i] ? "" : (g.passado[i] ? "55" : "99"))),
+        borderColor: g.ultimas.map((_, i) => corSel(i)),
+        borderWidth: g.ultimas.map((_, i) => borda(i, false, g.em_andamento[i] > 0 || g.primeiras[i] > 0)),
+      },
+    ];
     if (g.teto > 0) {
-      datasets.push({ type: "line", label: "Teto", data: g.valores.map(() => g.teto), borderColor: css("--c-warning"),
-                      borderDash: [6, 4], pointRadius: 0, borderWidth: 2 });
+      datasets.push({ type: "line", label: "Teto", data: g.valores.map(() => g.teto), stack: "teto", order: 1,
+                      borderColor: css("--c-warning"), borderDash: [6, 4], pointRadius: 0, borderWidth: 2 });
     }
+    const corLegenda = {
+      "Em andamento": NEUTRO,
+      "Novas (1ª parcela)": NEGATIVO,
+      "Últimas parcelas": POSITIVO,
+    };
     new Chart(document.getElementById("grafico-parcelas-mes"), {
       data: { labels: g.rotulos, datasets },
       options: {
         maintainAspectRatio: false,
-        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => c.dataset.label + ": " + brl(c.parsed.y) } } },
-        scales: { y: { beginAtZero: true, ticks: { callback: (v) => brl(v) } } },
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            display: true,
+            labels: {
+              boxWidth: 12,
+              generateLabels: (chart) => Chart.defaults.plugins.legend.labels.generateLabels(chart).map((item) => (
+                corLegenda[item.text] ? { ...item, fillStyle: corLegenda[item.text], strokeStyle: corLegenda[item.text] } : item
+              )),
+            },
+          },
+          tooltip: {
+            callbacks: {
+              label: (c) => c.dataset.label + ": " + brl(c.parsed.y),
+              footer: (itens) => itens.length ? "Total: " + brl(g.valores[itens[0].dataIndex]) : "",
+            },
+          },
+        },
+        scales: {
+          x: { stacked: true },
+          y: { stacked: true, beginAtZero: true, ticks: { callback: (v) => brl(v) } },
+        },
       },
     });
   })();

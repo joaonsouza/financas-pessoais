@@ -166,7 +166,7 @@ def test_revisao_com_token_expirado_ou_invalido(client, db):
     assert client.post("/importar/token-que-nao-existe/confirmar", data={}).status_code == 404
 
 
-# ---------------------------------------------------------------- assinaturas sugeridas
+# ---------------------------------------------------------------- assinaturas sugeridas (rota mantida; removida da tela)
 
 def test_card_cadastrar_assinatura_cria_assinatura_e_nao_recorrencia(client, db):
     from app.models import Assinatura, Recorrencia
@@ -174,14 +174,95 @@ def test_card_cadastrar_assinatura_cria_assinatura_e_nao_recorrencia(client, db)
     for mes in (8, 9):
         novo_lancamento(db, cartao, date(2026, mes, 9), -3990, descricao="STREAMING FICTICIO")
     db.commit()
-    html = client.get("/importar").text
-    assert "Cadastrar assinatura?" in html and "STREAMING FICTICIO" in html and "R$ 478,80" in html
+    # sugestões de assinatura não poluem mais /importar (vivem na tela de Assinaturas)
+    assert "Cadastrar assinatura?" not in client.get("/importar").text
     r = client.post("/importar/recorrencia", data={"descricao": "STREAMING FICTICIO", "conta_id": str(cartao.id)},
                     follow_redirects=False)
     assert r.status_code == 303
     assert [a.nome for a in db.scalars(select(Assinatura))] == ["STREAMING FICTICIO"]
     assert db.scalars(select(Recorrencia)).all() == []
-    assert "Cadastrar assinatura?" not in client.get("/importar").text
+
+
+def test_tela_importar_separa_cartoes_openfinance_e_arquivo(client, db, keyring_falso):
+    from app.services.openfinance.pluggy import KEYRING_ID, KEYRING_SEGREDO, KEYRING_SERVICO
+    from app.services.openfinance.sincronizar import (
+        CHAVE_PENDENCIAS_AUTO, adicionar_item, registrar_sincronizacao, vincular_conta,
+    )
+    from app.models import set_config
+
+    pagadora = nova_conta(db, "Banco Base")
+    c_of = novo_cartao(db, "Cartão OF", pagadora=pagadora)
+    c_arq = novo_cartao(db, "Cartão Arquivo", pagadora=pagadora)
+    keyring_falso[(KEYRING_SERVICO, KEYRING_ID)] = "00000000-0000-4000-8000-000000008ea9"
+    keyring_falso[(KEYRING_SERVICO, KEYRING_SEGREDO)] = "segredo"
+    adicionar_item(db, "item-1")
+    vincular_conta(db, "acc-of-1", c_of.id)
+    registrar_sincronizacao(db, "acc-of-1", date(2026, 10, 5))
+    set_config(db, CHAVE_PENDENCIAS_AUTO, ["Cartão Extra: cartão ainda não vinculado"])
+    db.commit()
+
+    html = client.get("/importar").text
+    # apenas uma caixa de upload (input file) na tela inteira
+    assert html.count('type="file"') == 1
+    assert "Automático" in html and "Última sincronização: hoje" in html
+    assert "Cartão Extra: cartão ainda não vinculado" in html
+    assert "/configuracoes?aba=openfinance" in html
+    # Cartão OF aparece dentro da seção Open Finance; Cartão Arquivo aparece como chip em Enviar arquivo
+    pos_of = html.index('id="titulo-openfinance"')
+    pos_envio = html.index('id="titulo-envio"')
+    pos_hist = html.index('id="titulo-historico"')
+    secao_of = html[pos_of:pos_envio]
+    secao_envio = html[pos_envio:pos_hist]
+    assert "Cartão OF" in secao_of and "Cartão Arquivo" not in secao_of
+    assert "Cartão Arquivo" in secao_envio and 'data-chip-cartao' in secao_envio
+
+
+def test_historico_compacto_mostra_ver_todas_acima_de_5(client, db):
+    from datetime import datetime
+
+    conta = nova_conta(db, "Banco Hist")
+    for i in range(5):
+        db.add(Importacao(arquivo_nome=f"arq_{i}.ofx", hash_arquivo=f"h{i}", tipo="ofx",
+                          conta_id=conta.id, criada_em=datetime(2026, 10, 1 + i, 10, 0)))
+    db.commit()
+    html5 = client.get("/importar").text
+    assert "Ver todas" not in html5 and "Arquivo" in html5
+
+    db.add(Importacao(arquivo_nome="Open Finance (auto) · Nu", hash_arquivo="", tipo="openfinance",
+                      conta_id=conta.id, criada_em=datetime(2026, 10, 6, 10, 0)))
+    db.add(Importacao(arquivo_nome="arq_6.ofx", hash_arquivo="h6", tipo="ofx",
+                      conta_id=conta.id, criada_em=datetime(2026, 10, 7, 10, 0)))
+    db.commit()
+    html7 = client.get("/importar").text
+    assert "Ver todas (7)" in html7 and "Open Finance" in html7
+    assert html7.count('x-show="mostrarTudo" x-cloak') == 2  # somente itens a partir do 6º
+
+
+def test_tela_importar_bordas_openfinance_manual_sem_sync_e_flag_desligada(client, db, keyring_falso, monkeypatch):
+    from app.services.openfinance.pluggy import KEYRING_ID, KEYRING_SEGREDO, KEYRING_SERVICO
+    from app.services.openfinance.sincronizar import adicionar_item, definir_auto_sync, vincular_conta
+    from app.web.templating import templates
+
+    pagadora = nova_conta(db, "Banco Base")
+    cartao = novo_cartao(db, "Cartão Único", pagadora=pagadora)
+    keyring_falso[(KEYRING_SERVICO, KEYRING_ID)] = "00000000-0000-4000-8000-000000008ea9"
+    keyring_falso[(KEYRING_SERVICO, KEYRING_SEGREDO)] = "segredo"
+    adicionar_item(db, "item-1")
+    vincular_conta(db, "acc-unico", cartao.id)
+    definir_auto_sync(db, False)
+    db.commit()
+
+    # Todos os cartões no Open Finance: sem faixa de chips em Enviar arquivo; badge Manual; ainda não sincronizado
+    html = client.get("/importar").text
+    assert "Manual" in html and "ainda não sincronizado" in html
+    assert "data-chip-cartao" not in html
+
+    # Open Finance desligado por flag: o cartão volta como chip em Enviar arquivo com contraste de seleção
+    monkeypatch.setitem(templates.env.globals, "open_finance_ativo", False)
+    html_off = client.get("/importar").text
+    assert 'id="titulo-openfinance"' not in html_off
+    assert f'data-chip-cartao="{cartao.id}"' in html_off
+    assert "text-primary" in html_off
 
 
 def test_pagamento_de_fatura_sem_fatura_re_renderiza_422_com_erro_na_linha_e_preserva_escolhas(client, db, app_teste):

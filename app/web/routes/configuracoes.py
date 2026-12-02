@@ -29,12 +29,15 @@ from app.services.gemini import (
     MODELO_GEMINI_PADRAO, remover_chave_gemini, salvar_chave_gemini, ultimos4_gemini,
 )
 from app.services.backup import PASTA_BACKUP_PADRAO, fazer_backup, listar_backups, restaurar_backup
+from app.services.mobile_sync import pasta_mobile, resumo_mobile, sincronizar_mobile
 from app.services.mercado.brapi import remover_token, salvar_token, ultimos4_do_token
 from app.services.openfinance.pluggy import (
     ClientePluggy, OpenFinanceErro, criar_cliente, remover_chaves, salvar_chaves, ultimos4_do_client_id,
 )
 from app.services.openfinance.sincronizar import (
-    adicionar_item, consultar_itens, itens_configurados, remover_item, status_dos_itens,
+    IGNORADO, adicionar_item, auto_sync_ativo, consultar_itens, definir_auto_sync, desvincular_conta,
+    itens_configurados, nomes_contas_pluggy, pendencias_auto, remover_item, status_dos_itens,
+    ultima_auto_sync, vinculos_pluggy,
 )
 from app.web.deps import Provedores, get_agora, get_hoje, get_provedores, get_session
 from app.web.templating import render
@@ -92,6 +95,7 @@ def _tela(request: Request, s: Session, hoje: date, aba: str = "categorias", err
         "pais_sugeridos": sorted({p.nome for p in pais if p.tipo == "despesa"}
                                  | {i.pai for i in proposta or [] if i.pai}),
         "pasta_backup": str(pasta), "backups": [p.name for p in listar_backups(pasta)],
+        "mobile": resumo_mobile(s) if aba == "backup" else None,
         # visão geral (Open Finance desligado também cai nela, pela tela)
         "visao": visao_geral(s, pasta, request.app.state.db_path is not None) if aba in ("geral", "openfinance") else [],
         "prefs": prefs_form or {"teto": formatar_reais(teto_parcelas(s)).removeprefix("R$ "),
@@ -108,7 +112,31 @@ def _tela(request: Request, s: Session, hoje: date, aba: str = "categorias", err
         "of_ultimos4": ultimos4_do_client_id() if aba == "openfinance" else None,
         "of_itens": itens_configurados(s) if aba == "openfinance" else [],
         "of_status": status_dos_itens(s) if aba == "openfinance" else {},
+        "of_vinculos": _vinculos_openfinance(s) if aba == "openfinance" else [],
+        "of_auto_ativo": auto_sync_ativo(s) if aba == "openfinance" else True,
+        "of_ultima_auto": ultima_auto_sync(s) if aba == "openfinance" else None,
+        "of_pendencias": pendencias_auto(s) if aba == "openfinance" else [],
     }, status_code=status_code)
+
+
+def _vinculos_openfinance(s: Session) -> list[dict]:
+    from app.models import Conta
+
+    mapa = vinculos_pluggy(s)
+    if not mapa:
+        return []
+    nomes = nomes_contas_pluggy(s)
+    contas = {c.id: c.nome for c in s.scalars(select(Conta).where(Conta.ativa))}
+    saida = []
+    for account_id, val in sorted(mapa.items(), key=lambda kv: (nomes.get(kv[0]) or kv[0]).casefold()):
+        ignorado = val == IGNORADO
+        saida.append({
+            "account_id": account_id,
+            "nome_pluggy": nomes.get(account_id) or account_id,
+            "ignorado": ignorado,
+            "conta_nome": None if ignorado else contas.get(val, f"Cartão #{val}"),
+        })
+    return saida
 
 
 def _voltar(aba: str) -> RedirectResponse:
@@ -442,6 +470,24 @@ async def restaurar(request: Request, s: Session = Depends(get_session), hoje: d
     return _voltar("backup")
 
 
+@router.post("/mobile/sincronizar", response_class=HTMLResponse)
+def sincronizar_mobile_agora(request: Request, s: Session = Depends(get_session),
+                             hoje: date = Depends(get_hoje), agora=Depends(get_agora)):
+    try:
+        res = sincronizar_mobile(s, pasta_mobile(s), agora.replace(tzinfo=None), hoje, commitar=True)
+    except OSError as exc:
+        return _tela(request, s, hoje, "backup", erro=f"Falha ao sincronizar com o Drive: {exc}", status_code=400)
+    if not res["ativo"]:
+        return _tela(request, s, hoje, "backup",
+                     erro="Pasta do Google Drive não encontrada neste computador.", status_code=400)
+    partes = ["App mobile sincronizado: estado.json atualizado no Drive"]
+    if res["importados"]:
+        partes.append(f"{res['importados']} lançamento(s) importado(s)")
+    if res["erros"]:
+        partes.append(f"{res['erros']} arquivo(s) inválido(s) movido(s) para erros/")
+    return _voltar_com_aviso("/configuracoes?aba=backup", " · ".join(partes) + ".")
+
+
 # ---------- IA (Claude API) ----------
 
 @router.post("/ia/chave", response_class=HTMLResponse)
@@ -584,6 +630,22 @@ async def novo_item_pluggy(request: Request, s: Session = Depends(get_session), 
 async def tirar_item_pluggy(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
     remover_item(s, _campo(form, "item_id"))
+    s.commit()
+    return _voltar("openfinance")
+
+
+@router.post("/openfinance/vinculos/remover", response_class=HTMLResponse)
+async def tirar_vinculo_pluggy(request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    desvincular_conta(s, _campo(form, "account_id"))
+    s.commit()
+    return _voltar("openfinance")
+
+
+@router.post("/openfinance/auto", response_class=HTMLResponse)
+async def configurar_auto_sync_pluggy(request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    definir_auto_sync(s, bool(form.get("ativo")))
     s.commit()
     return _voltar("openfinance")
 
