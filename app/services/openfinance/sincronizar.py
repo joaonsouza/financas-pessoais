@@ -343,7 +343,8 @@ def motivo_bloqueio_auto(pc: PropostaPorConta) -> str | None:
 
 def sincronizar_automatico(s: Session, cliente: ClientePluggy, agora: datetime, hoje: date) -> dict:
     """Sincroniza todos os itens configurados e aplica automaticamente cada cartão sem pendência crítica.
-    Cartões com itens críticos (não vinculados, pagamento ambíguo, avisos) ficam registrados para revisão manual."""
+    Cartões com itens críticos (não vinculados, pagamento ambíguo, avisos) ficam registrados para revisão manual.
+    As contas correntes vinculadas são conciliadas com os lançamentos (o que não casa fica para a caixa de Lançamentos)."""
     itens = itens_configurados(s)
     if not itens:
         return {"novas": 0, "conciliadas": 0, "pendencias": []}
@@ -368,6 +369,9 @@ def sincronizar_automatico(s: Session, cliente: ClientePluggy, agora: datetime, 
                 pendencias.append(f"{pc.nome_pluggy}: há pagamento de fatura aguardando escolha da fatura")
                 continue
         registrar_sincronizacao(s, pc.account_id, hoje)
+    from app.services.openfinance.contas_correntes import sincronizar_contas_correntes  # evita import circular
+    corrente = sincronizar_contas_correntes(s, cliente, itens, hoje)
+    pendencias += corrente.pop("pendencias")
     set_config(s, CHAVE_ULTIMA_AUTO_SYNC, agora.replace(tzinfo=None).isoformat(timespec="seconds"))
     set_config(s, CHAVE_PENDENCIAS_AUTO, pendencias)
-    return {"novas": novas, "conciliadas": conciliadas, "pendencias": pendencias}
+    return {"novas": novas, "conciliadas": conciliadas, "pendencias": pendencias, "conta_corrente": corrente}

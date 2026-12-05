@@ -34,8 +34,11 @@ from app.services.mercado.brapi import remover_token, salvar_token, ultimos4_do_
 from app.services.openfinance.pluggy import (
     ClientePluggy, OpenFinanceErro, criar_cliente, remover_chaves, salvar_chaves, ultimos4_do_client_id,
 )
+from app.services.openfinance.contas_correntes import (
+    conciliar_desde, contas_banco_para_vincular, vincular_conta_corrente,
+)
 from app.services.openfinance.sincronizar import (
-    IGNORADO, adicionar_item, auto_sync_ativo, consultar_itens, definir_auto_sync, desvincular_conta,
+    IGNORADO, adicionar_item, auto_sync_ativo, consultar_itens, definir_auto_sync, desvincular_conta, ignorar_conta,
     itens_configurados, nomes_contas_pluggy, pendencias_auto, remover_item, status_dos_itens,
     ultima_auto_sync, vinculos_pluggy,
 )
@@ -113,6 +116,8 @@ def _tela(request: Request, s: Session, hoje: date, aba: str = "categorias", err
         "of_itens": itens_configurados(s) if aba == "openfinance" else [],
         "of_status": status_dos_itens(s) if aba == "openfinance" else {},
         "of_vinculos": _vinculos_openfinance(s) if aba == "openfinance" else [],
+        "of_contas_banco": contas_banco_para_vincular(s) if aba == "openfinance" else [],
+        "of_contas_correntes": _contas_correntes(s) if aba == "openfinance" else [],
         "of_auto_ativo": auto_sync_ativo(s) if aba == "openfinance" else True,
         "of_ultima_auto": ultima_auto_sync(s) if aba == "openfinance" else None,
         "of_pendencias": pendencias_auto(s) if aba == "openfinance" else [],
@@ -134,9 +139,16 @@ def _vinculos_openfinance(s: Session) -> list[dict]:
             "account_id": account_id,
             "nome_pluggy": nomes.get(account_id) or account_id,
             "ignorado": ignorado,
-            "conta_nome": None if ignorado else contas.get(val, f"Cartão #{val}"),
+            "conta_nome": None if ignorado else contas.get(val, f"Conta #{val}"),
+            "desde": None if ignorado else conciliar_desde(s, account_id),
         })
     return saida
+
+
+def _contas_correntes(s: Session) -> list:
+    from app.models import Conta
+
+    return list(s.scalars(select(Conta).where(Conta.ativa, Conta.tipo == "corrente").order_by(Conta.nome)))
 
 
 def _voltar(aba: str) -> RedirectResponse:
@@ -638,6 +650,29 @@ async def tirar_item_pluggy(request: Request, s: Session = Depends(get_session))
 async def tirar_vinculo_pluggy(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
     desvincular_conta(s, _campo(form, "account_id"))
+    s.commit()
+    return _voltar("openfinance")
+
+
+@router.post("/openfinance/contas-correntes/vincular", response_class=HTMLResponse)
+async def vincular_conta_corrente_pluggy(request: Request, s: Session = Depends(get_session),
+                                         hoje: date = Depends(get_hoje)):
+    form = await request.form()
+    try:
+        desde = date.fromisoformat(_campo(form, "desde")) if _campo(form, "desde") else hoje
+        conta_id = int(_campo(form, "conta_id"))
+        vincular_conta_corrente(s, _campo(form, "account_id"), conta_id, desde)
+        s.commit()
+    except ValueError as exc:
+        s.rollback()
+        return _tela(request, s, hoje, "openfinance", erro=str(exc) or "dados inválidos", status_code=400)
+    return _voltar("openfinance")
+
+
+@router.post("/openfinance/contas-correntes/ignorar", response_class=HTMLResponse)
+async def ignorar_conta_corrente_pluggy(request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    ignorar_conta(s, _campo(form, "account_id"))
     s.commit()
     return _voltar("openfinance")
 

@@ -317,9 +317,36 @@
       </div>
     {% endif %}
   </section>
+  {% if of_contas_banco %}
+    <section class="{{ cartao_css }} p-5 space-y-4 text-sm mt-6">
+      <h2 class="font-semibold">Contas correntes para conciliar</h2>
+      <p class="text-ink-muted">Vinculada, a conta corrente é conferida com os seus lançamentos a cada sincronização: o que bate (mesmo valor, até 5 dias) concilia sozinho; o resto aparece no topo de Lançamentos para você lançar, confirmar ou ignorar. Movimentos antes da data escolhida ficam de fora.</p>
+      <ul class="divide-y divide-line">
+        {% for c in of_contas_banco %}
+          <li class="py-3 flex flex-wrap items-end gap-3">
+            <div class="font-medium flex-1 min-w-48 self-center">{{ c.nome }}</div>
+            <form method="post" action="/configuracoes/openfinance/contas-correntes/vincular" class="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="account_id" value="{{ c.account_id }}">
+              <label class="{{ rotulo_css }}">Conta do app
+                <select name="conta_id" required class="{{ campo }}">
+                  {% for cc in of_contas_correntes %}<option value="{{ cc.id }}">{{ cc.nome }}</option>{% endfor %}
+                </select>
+              </label>
+              <label class="{{ rotulo_css }}">Conciliar a partir de<input type="date" name="desde" value="{{ hoje.isoformat() }}" class="{{ campo }}"></label>
+              <button class="{{ botao }}"><i data-lucide="link" class="size-4"></i>Vincular</button>
+            </form>
+            <form method="post" action="/configuracoes/openfinance/contas-correntes/ignorar">
+              <input type="hidden" name="account_id" value="{{ c.account_id }}">
+              <button class="{{ botao_perigo }}"><i data-lucide="eye-off" class="size-4"></i>Ignorar</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
   {% if of_vinculos %}
     <section class="{{ cartao_css }} p-5 space-y-4 text-sm mt-6">
-      <h2 class="font-semibold">Cartões vinculados e ignorados</h2>
+      <h2 class="font-semibold">Contas vinculadas e ignoradas</h2>
       <ul class="divide-y divide-line">
         {% for v in of_vinculos %}
           <li class="py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -328,7 +355,7 @@
               {% if v.ignorado %}
                 <div class="text-ink-muted">Ignorado na sincronização</div>
               {% else %}
-                <div class="text-income">Vinculado a {{ v.conta_nome }}</div>
+                <div class="text-income">Vinculado a {{ v.conta_nome }}{% if v.desde %} · conciliando a partir de {{ v.desde|data_br }}{% endif %}</div>
               {% endif %}
             </div>
             <form method="post" action="/configuracoes/openfinance/vinculos/remover">
