@@ -291,11 +291,12 @@ def test_contas_correntes_na_tela_de_sincronizacao(client, db, app_teste, keyrin
                                               "desde": "2026-10-01"}, follow_redirects=False)
     assert r.status_code == 303
     html = client.get(f"/importar/sincronizacao/{token}").text
-    assert "Conciliando a partir de 01/10/2026" in html and "Conciliar agora" in html
+    assert "Conciliando a partir de 01/10/2026" in html
 
-    client.post(f"{base}/conciliar")
-    html = client.get(f"/importar/sincronizacao/{token}").text
-    assert "Conciliação feita" in html
+    # sincronizar de novo já concilia a conta corrente vinculada
+    token = _token_grupo(client.post("/importar/sincronizar", follow_redirects=False))
+    base = f"/importar/sincronizacao/{token}/contas-correntes"
+    assert "Conciliadas nesta sincronização" in client.get(f"/importar/sincronizacao/{token}").text
 
     client.post(f"{base}/ignorar", data={"account_id": "acc-corrente-0001"})
     assert "(ignorada)" in client.get(f"/importar/sincronizacao/{token}").text

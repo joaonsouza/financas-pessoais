@@ -108,15 +108,10 @@
   <section class="{{ cartao_css }} p-5 mt-6" aria-labelledby="titulo-cc">
     <div class="flex flex-wrap items-center gap-3">
       <h2 id="titulo-cc" class="font-semibold flex items-center gap-2"><i data-lucide="landmark" class="size-5 text-primary"></i>Contas correntes</h2>
-      {% if cc.vinculadas %}
-        <form method="post" action="/importar/sincronizacao/{{ token }}/contas-correntes/conciliar" class="ml-auto">
-          <button class="{{ botao }}"><i data-lucide="refresh-cw" class="size-4"></i>Conciliar agora</button>
-        </form>
-      {% endif %}
     </div>
-    <p class="text-sm text-ink-muted mt-1">O que casa com os seus lançamentos concilia sozinho; o resto fica no topo de <a href="/lancamentos" class="text-primary hover:underline">Lançamentos</a> para você decidir.</p>
+    <p class="text-sm text-ink-muted mt-1">Conciliadas a cada sincronização: o que casa com os seus lançamentos concilia sozinho; o resto fica no topo de <a href="/lancamentos" class="text-primary hover:underline">Lançamentos</a> para você decidir.</p>
     {% if grupo.conta_corrente %}{% set r = grupo.conta_corrente %}
-      <div role="status" class="mt-3 text-sm text-income flex items-center gap-1.5"><i data-lucide="check-circle" class="size-4"></i>Conciliação feita: {{ r.conciliados }} conciliado{{ "s" if r.conciliados != 1 }} · {{ r.confirmar }} para confirmar · {{ r.sem_lancamento }} sem lançamento · {{ r.ignorados }} ignorado{{ "s" if r.ignorados != 1 }}.</div>
+      <div role="status" class="mt-3 text-sm text-income flex items-center gap-1.5"><i data-lucide="check-circle" class="size-4"></i>Conciliadas nesta sincronização: {{ r.conciliados }} conciliado{{ "s" if r.conciliados != 1 }} · {{ r.confirmar }} para confirmar · {{ r.sem_lancamento }} sem lançamento · {{ r.ignorados }} ignorado{{ "s" if r.ignorados != 1 }}.</div>
       {% for p in r.pendencias %}<p role="alert" class="mt-1 text-sm text-warning flex items-center gap-1.5"><i data-lucide="alert-triangle" class="size-4"></i>{{ p }}</p>{% endfor %}
     {% endif %}
     <ul class="mt-3 divide-y divide-line text-sm">

@@ -342,7 +342,7 @@ class GrupoSincronizacao:
     tokens: dict[int, str] = field(default_factory=dict)
     feitas: dict[int, tuple[int, int, int]] = field(default_factory=dict)  # (novas, conciliadas, duplicadas)
     avisos: dict[int, str] = field(default_factory=dict)
-    conta_corrente: dict | None = None  # resultado do último "Conciliar agora" das contas correntes
+    conta_corrente: dict | None = None  # o que a conciliação das contas correntes fez nesta sincronização
 
 
 def _cliente_pluggy(request: Request) -> ClientePluggy | None:
@@ -419,6 +419,9 @@ def sincronizar_openfinance(request: Request, s: Session = Depends(get_session),
         s.rollback()
         return _tela_inicial(request, s, hoje, erro=str(exc), status_code=422)
     grupo = GrupoSincronizacao(pcs=pcs, status=list(status_dos_itens(s).values()))
+    # conta corrente não tem revisão: concilia já (o que não casa vai para a caixa de Lançamentos)
+    grupo.conta_corrente = sincronizar_contas_correntes(s, cliente, itens, hoje)
+    s.commit()
     for i, pc in enumerate(pcs):
         if pc.proposta is not None:
             _guardar_entrada(request, grupo, i)
@@ -510,25 +513,6 @@ def reativar_conta_pluggy(token: str, idx: int, request: Request, s: Session = D
                     )
             except OpenFinanceErro as exc:
                 pc.erro = str(exc)
-    return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
-
-
-@router.post("/sincronizacao/{token}/contas-correntes/conciliar")
-def conciliar_contas_correntes_pluggy(token: str, request: Request, s: Session = Depends(get_session),
-                                      hoje: date = Depends(get_hoje)):
-    grupo = _grupo(request, token)
-    if grupo is None:
-        return _tela_inicial(request, s, hoje, status_code=404, erro="Essa sincronização expirou. Sincronize de novo.")
-    cliente = _cliente_pluggy(request)
-    if cliente is None:
-        return _tela_grupo(request, s, token, grupo, erro="Configure as chaves em Configurações › Open Finance.",
-                           status_code=422)
-    try:
-        grupo.conta_corrente = sincronizar_contas_correntes(s, cliente, itens_configurados(s), hoje)
-        s.commit()
-    except OpenFinanceErro as exc:
-        s.rollback()
-        return _tela_grupo(request, s, token, grupo, erro=str(exc), status_code=502)
     return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
 
 
