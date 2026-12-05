@@ -197,7 +197,7 @@ def _duplicadas_outra_fonte(s: Session, conta: Conta, linhas: list[LinhaProposta
         return
     registros = list(s.execute(
         select(
-            Lancamento.id, Lancamento.data, Lancamento.valor, Lancamento.descricao,
+            Lancamento.id, Lancamento.data, Lancamento.valor, Lancamento.descricao, Lancamento.descricao_original,
             Lancamento.origem, Lancamento.parcela_num, Lancamento.parcela_total, Fatura.competencia,
         )
         .outerjoin(Fatura, Fatura.id == Lancamento.fatura_id)
@@ -209,12 +209,16 @@ def _duplicadas_outra_fonte(s: Session, conta: Conta, linhas: list[LinhaProposta
     ))
     itens = [
         {
-            "id": lid, "data": d, "valor": v, "descricao": desc,
+            "id": lid, "data": d, "valor": v, "descricao": desc, "original": orig_banco or "",
             "compacta": normalizar_descricao(desc).replace(" ", ""),
             "origem": orig or "", "parcela_num": pnum, "parcela_total": ptot, "comp": comp,
         }
-        for lid, d, v, desc, orig, pnum, ptot, comp in registros
+        for lid, d, v, desc, orig_banco, orig, pnum, ptot, comp in registros
     ]
+
+    def parece(it: dict, descricao: str, comparar) -> bool:
+        # o nome pode ter sido trocado no app: a descrição do banco guardada também vale
+        return comparar(it["descricao"], descricao) or bool(it["original"] and comparar(it["original"], descricao))
     usados: set[int] = set()
 
     # o que já casou pelo hash gasta o seu lançamento antes: a segunda compra igual no mesmo dia continua nova
@@ -268,7 +272,7 @@ def _duplicadas_outra_fonte(s: Session, conta: Conta, linhas: list[LinhaProposta
                     continue
                 if t.parcela_num and it["parcela_num"] and it["parcela_num"] != t.parcela_num:
                     continue
-                if not _descricoes_parecem_outra_fonte(it["descricao"], t.descricao):
+                if not parece(it, t.descricao, _descricoes_parecem_outra_fonte):
                     continue
                 chave = (0 if mesma_fatura else 1, dif_v, dias)
                 if melhor is None or chave < melhor[0]:
@@ -298,7 +302,7 @@ def _duplicadas_outra_fonte(s: Session, conta: Conta, linhas: list[LinhaProposta
                 continue
             if abs(it["valor"] - t.valor) > tol:
                 continue
-            if not _descricoes_parecem(it["descricao"], t.descricao):
+            if not parece(it, t.descricao, _descricoes_parecem):
                 continue
             dias = abs((it["data"] - t.data).days)
             mesma_fatura = comp_ln is not None and it["comp"] == comp_ln

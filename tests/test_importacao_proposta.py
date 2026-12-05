@@ -441,3 +441,16 @@ def test_parcela_renomeada_casa_pela_descricao_do_banco_de_outra_parcela_do_grup
     t = _t(25, "LOJAVIRTUAL*LOJ", -25990, parcela_num=3, parcela_total=15)
     p = propor_importacao(session, _res([t]), conta, HOJE_TESTE)
     assert p.linhas[0].status == "conciliar" and p.linhas[0].conciliar_com_id == pend.id
+
+
+def test_outra_fonte_com_nome_trocado_casa_pela_descricao_do_banco(session):
+    """Parcela importada por arquivo e renomeada no app: o Open Finance manda a mesma parcela com o nome do banco."""
+    pagadora = nova_conta(session)
+    cartao = novo_cartao(session, "Cartão Teste", pagadora=pagadora)
+    ja = novo_lancamento(session, cartao, date(2026, 9, 29), -15634, descricao="Nome Trocado")
+    ja.descricao_original, ja.origem, ja.hash_dedup = "LOJAFICTICIA · 1/3", "csv", "hash-arquivo"
+    ja.parcela_num, ja.parcela_total = 1, 3
+    session.flush()
+    t = _t(29, "LOJAFICTICIA CIDADE BRA", -15634, mes=9, parcela_num=1, parcela_total=3)
+    p = propor_importacao(session, _res([t], tipo_conta="cartao"), cartao, HOJE_TESTE)
+    assert p.linhas[0].status == "duplicada"

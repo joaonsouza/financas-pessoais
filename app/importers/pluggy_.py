@@ -15,6 +15,7 @@ _PAGAMENTO = (
     "PAGAMENTO FATURA",
     "PAGAMENTO EFETUADO",
     "PAGAMENTO DEBITO AUTOMATICO",
+    "INCLUSAO DE PAGAMENTO",  # C6
 )
 
 # Pares contábeis internos de rolagem/atraso (Nubank) que somam R$ 0,00 no mesmo dia e não existem no OFX.
