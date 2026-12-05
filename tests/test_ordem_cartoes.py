@@ -1,5 +1,8 @@
 """Ordem dos cartões escolhida pelo João, a mesma em todas as telas. Dados fictícios."""
+from datetime import date
+
 from app.services.faturas import cartoes_ativos, reordenar_cartoes
+from app.services.lancamentos import criar_lancamento
 from tests.factories import nova_conta, novo_cartao
 
 
@@ -37,9 +40,15 @@ def test_cartao_novo_entra_no_fim(client, db):
 
 def test_rota_salva_e_as_telas_seguem_a_ordem(client, db):
     a, b, c = _tres(db)
+    for cartao in (a, b, c):  # a tela inicial só lista cartão com fatura a pagar no mês
+        criar_lancamento(db, conta=cartao, data=date(2026, 10, 2), descricao="Compra", valor_abs=1000,
+                         tipo="despesa", efetivado=True)
+    db.commit()
     assert client.post("/cartoes/ordem", data={"ids": [str(c.id), str(b.id), str(a.id)]}).status_code == 204
     for url in ("/cartoes", "/?mes=2026-10"):
         texto = client.get(url).text
+        if url.startswith("/?"):  # com fatura a pagar, os cartões aparecem também em outros blocos da tela inicial
+            texto = texto[texto.index("Cartões de crédito"):]
         assert texto.index("Cartão C") < texto.index("Cartão B") < texto.index("Cartão A"), url
     texto = client.get("/cartoes").text
     assert 'data-cartao="' in texto and "Organizar" in texto

@@ -1,4 +1,7 @@
 """Tela inicial: o cartão em que a compra de hoje vence mais tarde ganha o selo "Melhor hoje"."""
+from datetime import date
+
+from app.services.lancamentos import criar_lancamento
 from tests.factories import nova_conta, novo_cartao
 
 SELO = "★ Melhor hoje"
@@ -17,6 +20,9 @@ def _cenario(db, *, sugerir_longo: bool = True):
     longo = novo_cartao(db, "Cartão Prazo Longo", pagadora=corrente, fechamento=3, vencimento=10)
     curto = novo_cartao(db, "Cartão Prazo Curto", pagadora=corrente, fechamento=20, vencimento=27)
     longo.sugerir_compra = sugerir_longo
+    # a tela inicial só lista cartão com fatura a pagar no mês: uma compra em cada fatura usada nos testes
+    for cartao, dia in ((longo, date(2026, 10, 2)), (curto, date(2026, 10, 2)), (longo, date(2026, 11, 10))):
+        criar_lancamento(db, conta=cartao, data=dia, descricao="Compra", valor_abs=1000, tipo="despesa", efetivado=True)
     db.commit()
     return longo, curto
 
