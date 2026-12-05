@@ -138,6 +138,21 @@ def desvincular_conta(s: Session, account_id: str) -> None:
         set_config(s, CHAVE_VINCULOS, mapa)
 
 
+def contas_com_openfinance(s: Session) -> dict[int, date | None]:
+    """Contas e cartões do app vinculados a uma conta da Pluggy, com a data da última sincronização (para o selo)."""
+    ultimas = get_config(s, CHAVE_ULTIMA_SYNC, {}) or {}
+    pares = [(a, v) for a, v in vinculos_pluggy(s).items() if isinstance(v, int)]
+    # vínculos antigos gravados em Conta.identificador_externo
+    pares += [(c.identificador_externo.removeprefix("pluggy:"), c.id) for c in s.scalars(
+        select(Conta).where(Conta.identificador_externo.like("pluggy:%")))]
+    saida: dict[int, date | None] = {}
+    for account_id, conta_id in pares:
+        em = _data_iso(ultimas.get(account_id))
+        atual = saida.get(conta_id)
+        saida[conta_id] = em if atual is None or (em is not None and em > atual) else atual
+    return saida
+
+
 def conta_ignorada(s: Session, account_id: str) -> bool:
     return vinculos_pluggy(s).get(account_id) == IGNORADO
 

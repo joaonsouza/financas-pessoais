@@ -56,6 +56,7 @@
         <header class="flex items-center gap-3 px-5 pt-5">
           {{ m.avatar(r.cartao.nome, r.cartao.cor, "size-11", "text-sm") }}
           <a href="/cartoes/{{ r.cartao.id }}" class="flex-1 min-w-0 font-semibold text-base truncate hover:text-primary cursor-pointer">{{ r.cartao.nome }}</a>
+          {{ m.selo_openfinance(r.cartao.id, openfinance, open_finance_ativo) }}
           <div x-show="organizando" x-cloak class="flex">
             <button type="button" @click="mover($el, -1)" aria-label="Subir {{ r.cartao.nome }}" title="Subir" class="size-11 rounded-xl flex items-center justify-center text-primary hover:bg-primary-soft cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"><i data-lucide="arrow-up" class="size-5"></i></button>
             <button type="button" @click="mover($el, 1)" aria-label="Descer {{ r.cartao.nome }}" title="Descer" class="size-11 rounded-xl flex items-center justify-center text-primary hover:bg-primary-soft cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"><i data-lucide="arrow-down" class="size-5"></i></button>

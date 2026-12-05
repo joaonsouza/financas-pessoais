@@ -14,6 +14,7 @@ from app.services.caixinhas import (
 from app.services.invest_conciliacao import conciliacao, conciliar
 from app.services.lancamentos import ajustar_saldo, ajustar_saldo_inicial
 from app.services.metas import caixinhas_da_meta, plano_aporte
+from app.services.openfinance.sincronizar import contas_com_openfinance
 from app.services.ordem import criterio_ordem, proxima_ordem, reordenar
 from app.services.paineis import ordem_painel, salvar_ordem_painel
 from app.services.saldos import saldo_liquido, saldos_contas
@@ -45,7 +46,7 @@ def _tela(request: Request, s: Session, mes: str, hoje: date, erro: str | None =
     arquivadas = list(s.scalars(select(Conta).where(Conta.tipo != "cartao", Conta.ativa.is_(False)).order_by(Conta.nome)))
     return render(request, "contas/index.html", {
         "mes": mes, "hoje": hoje, "saldos": saldos, "erro": erro, "ordem_painel": ordem_painel(s, "contas"),
-        "arquivadas": arquivadas, "ver_arquivadas": ver_arquivadas,
+        "arquivadas": arquivadas, "ver_arquivadas": ver_arquivadas, "openfinance": contas_com_openfinance(s),
         "liquido_atual": saldo_liquido(saldos),
         "liquido_dia": saldo_liquido(saldos, "previsto_dia"),
         "liquido_mes": saldo_liquido(saldos, "previsto_mes"),
@@ -204,6 +205,7 @@ def _tela_conta(request: Request, s: Session, conta: Conta, hoje: date, erro: st
               if c.id != conta.id]
     return render(request, "contas/detalhe.html", {
         "conta": conta, "d": divisao, "hoje": hoje, "erro": erro, "outras": outras,
+        "openfinance": contas_com_openfinance(s),
         "metas": {m.id: m for m in s.scalars(select(Meta))},
         # objetivos que guardam nesta conta: uma caixinha pode fazer parte de um deles
         "objetivos_conta": list(s.scalars(select(Meta).where(Meta.conta_id == conta.id, Meta.tipo != "economia_mensal")

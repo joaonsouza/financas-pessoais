@@ -66,3 +66,6 @@
   <button type="button" @click="$dispatch('organizar', 'sair')" class="h-9 px-3 rounded-lg bg-primary text-white font-medium hover:bg-primary-strong cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30">Concluir</button>
 </div>
 {% endmacro %}
+
+{# selo das contas e cartões vinculados ao Open Finance; mapa = {conta_id: data da última sincronização ou None} #}
+{% macro selo_openfinance(conta_id, mapa, ativo=True) %}{% if ativo and mapa and conta_id in mapa %}{% set em = mapa[conta_id] %}<span class="inline-flex items-center gap-1 shrink-0 rounded-full bg-income/15 text-income text-xs font-medium px-2 py-0.5 align-middle" title="Vinculada ao Open Finance{{ ' · sincronizada em ' ~ (em|data_br) if em else ' · ainda não sincronizada' }}"><i data-lucide="refresh-cw" class="size-3" aria-hidden="true"></i>Open Finance</span>{% endif %}{% endmacro %}

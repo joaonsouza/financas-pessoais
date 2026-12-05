@@ -38,6 +38,7 @@ from app.services.faturas import (
 )
 from app.services.parcelas import definir_teto_parcelas, visao_parcelas
 from app.services.resumo_mes import receita_projetada
+from app.services.openfinance.sincronizar import contas_com_openfinance
 from app.services.ordem import proxima_ordem
 from app.services.paineis import ordem_painel, salvar_ordem_painel
 from app.services.sala_vip import desfazer_voucher, situacao_vip, usar_voucher
@@ -80,7 +81,7 @@ def _tela_lista(request: Request, s: Session, hoje: date, erro: str | None = Non
     return render(request, "cartoes/index.html", {
         "resumos": [resumo_cartao(s, c, hoje) for c in cartoes], "pagadoras": pagadoras, "erro": erro,
         "melhor": melhor_cartao_hoje(s, hoje), "hoje": hoje,
-        "arquivados": arquivados, "ver_arquivados": ver_arquivados,
+        "arquivados": arquivados, "ver_arquivados": ver_arquivados, "openfinance": contas_com_openfinance(s),
         "aba_inicial": "mes" if mes else "abertas", "mes_faturas": mes_escolhido,
         "faturas_mes": [fatura_do_mes(s, c, mes_escolhido, hoje) for c in cartoes],
         # sala VIP: só os cartões com o benefício
@@ -272,6 +273,7 @@ def _tela_fatura(request: Request, s: Session, cartao: Conta, competencia: str, 
     }
     return render(request, "cartoes/detalhe.html", {
         "cartao": cartao, "competencia": competencia, "fechamento": fechamento, "vencimento": vencimento,
+        "openfinance": contas_com_openfinance(s),
         "compras": compras, "categorias_nome": categorias, "colunas": colunas,
         "link_anterior": _link_fatura(somar_meses(competencia, -1), ordem, direcao),
         "link_proxima": _link_fatura(somar_meses(competencia, 1), ordem, direcao),

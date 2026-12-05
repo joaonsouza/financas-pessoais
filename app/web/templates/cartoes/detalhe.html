@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% import "_macros.html" as mc %}
 {% block titulo %}{{ cartao.nome }}{% endblock %}
-{% block cabecalho %}{{ cartao.nome }}{% endblock %}
+{% block cabecalho %}{{ cartao.nome }} {{ mc.selo_openfinance(cartao.id, openfinance, open_finance_ativo) }}{% endblock %}
 {% block conteudo %}
 {% set campo = "w-full h-11 rounded-xl border border-line bg-card px-3 text-ink font-normal focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-colors duration-150" %}
 {% set cartao_css = "bg-card rounded-[20px] border border-line shadow-[0_4px_6px_rgba(0,0,0,0.04)]" %}

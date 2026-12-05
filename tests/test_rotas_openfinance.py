@@ -256,3 +256,23 @@ def test_toggle_sincronizacao_automatica(client, db):
     client.post("/configuracoes/openfinance/auto", data={"ativo": "1"})
     db.expire_all()
     assert auto_sync_ativo(db)
+
+
+def test_selo_open_finance_nas_contas_e_cartoes_vinculados(client, db):
+    from app.services.openfinance.sincronizar import vincular_conta
+
+    corrente = nova_conta(db, "Corrente Selo")
+    cartao = novo_cartao(db, "Cartão Selo", pagadora=corrente)
+    outro = novo_cartao(db, "Cartão Sem Selo", pagadora=corrente)
+    vincular_conta(db, "acc-cc", corrente.id)
+    vincular_conta(db, "acc-cartao", cartao.id)
+    registrar_sincronizacao(db, "acc-cartao", date(2026, 10, 4))
+    db.commit()
+
+    contas = client.get("/contas").text
+    assert contas.count("Vinculada ao Open Finance") == 1 and "ainda não sincronizada" in contas
+    cartoes = client.get("/cartoes").text
+    assert cartoes.count("Vinculada ao Open Finance") == 1 and "sincronizada em 04/10/2026" in cartoes
+    assert "Vinculada ao Open Finance" in client.get(f"/cartoes/{cartao.id}").text
+    assert "Vinculada ao Open Finance" in client.get(f"/contas/{corrente.id}").text
+    assert "Vinculada ao Open Finance" not in client.get(f"/cartoes/{outro.id}").text
