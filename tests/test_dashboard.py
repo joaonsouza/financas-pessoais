@@ -1,6 +1,8 @@
 from datetime import date
 
-from app.models import set_config
+from sqlalchemy import select
+
+from app.models import Conta, set_config
 from app.services.lancamentos import criar_lancamento
 from tests.factories import nova_categoria, nova_conta, novo_cartao, novo_lancamento
 
@@ -68,8 +70,31 @@ def test_card_cartoes_mostra_faturas_que_vencem_no_mes(client, db):
     assert 'href="/cartoes?mes=2026-10"' in card
 
 
+def test_card_cartoes_esconde_fatura_zerada(client, db):
+    _cenario(db)
+    novo_cartao(db, "Cartão Nomad", pagadora=nova_conta(db, "Nomad"))
+    db.commit()
+    texto = client.get("/?mes=2026-10").text
+    inicio = texto.index("Cartões de crédito")
+    card = texto[inicio:texto.index("Ver mais", inicio)]
+    assert "Cartão Itaú" in card and "R$ 30,00" in card
+    assert "Cartão Nomad" not in card
+
+
+def test_card_cartoes_sem_fatura_a_pagar(client, db):
+    nova_conta(db)
+    db.commit()
+    texto = client.get("/?mes=2026-10").text
+    inicio = texto.index("Cartões de crédito")
+    card = texto[inicio:texto.index("Ver mais", inicio)]
+    assert "Nenhuma fatura a pagar." in card and "TOTAL" not in card
+
+
 def test_card_cartoes_segue_o_mes_escolhido(client, db):
     _cenario(db)
+    criar_lancamento(db, conta=db.scalar(select(Conta).where(Conta.nome == "Cartão Itaú")), data=date(2026, 10, 4),
+                     descricao="Padaria", valor_abs=1500, tipo="despesa", efetivado=True)  # cai na de novembro
+    db.commit()
     card = client.get("/?mes=2026-11").text
     card = card[card.index("Cartões de crédito"):]
     assert "Pagar até terça, 10 de novembro" in card
