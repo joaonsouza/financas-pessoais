@@ -90,16 +90,27 @@ def vinculos_pluggy(s: Session) -> dict[str, int | str]:
     return dict(get_config(s, CHAVE_VINCULOS, {}) or {})
 
 
+def _limpar_pendencia_de_vinculo(s: Session, account_id: str) -> None:
+    """Vinculada ou ignorada, a conta deixa de estar "ainda não vinculada" sem esperar a próxima sincronização."""
+    nome = nomes_contas_pluggy(s).get(account_id)
+    pendencias = pendencias_auto(s)
+    restantes = [p for p in pendencias if not (nome and p == f"{nome}: cartão ainda não vinculado")]
+    if restantes != pendencias:
+        set_config(s, CHAVE_PENDENCIAS_AUTO, restantes)
+
+
 def vincular_conta(s: Session, account_id: str, conta_id: int) -> None:
     mapa = vinculos_pluggy(s)
     mapa[account_id] = int(conta_id)
     set_config(s, CHAVE_VINCULOS, mapa)
+    _limpar_pendencia_de_vinculo(s, account_id)
 
 
 def ignorar_conta(s: Session, account_id: str) -> None:
     mapa = vinculos_pluggy(s)
     mapa[account_id] = IGNORADO
     set_config(s, CHAVE_VINCULOS, mapa)
+    _limpar_pendencia_de_vinculo(s, account_id)
 
 
 def desvincular_conta(s: Session, account_id: str) -> None:

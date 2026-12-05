@@ -308,6 +308,7 @@ def test_sincronizacao_automatica_bloqueia_cartao_nao_vinculado_ou_pagamento_amb
 
     # Cartao vinculado, mas com pagamento ambiguo (duas faturas abertas sem valor igual) -> bloqueia auto-apply
     vincular_conta(session, "acc-cartao-0001", cartao.id)
+    assert pendencias_auto(session) == []  # vincular tira o alerta sem esperar a proxima sincronizacao
     obter_ou_criar_fatura(session, cartao, "2026-09")
     obter_ou_criar_fatura(session, cartao, "2026-10")
     session.flush()
