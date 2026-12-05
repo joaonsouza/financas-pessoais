@@ -530,6 +530,13 @@ def _conciliar(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
     if not pendentes:
         return
     tolerancia = {r.id: r.tolerancia_pct for r in s.scalars(select(Recorrencia))}
+    # parcela renomeada à mão ("Celular de presente"): a descrição do banco fica no descricao_original das já conciliadas
+    grupos = {p.grupo_parcela_id for p in pendentes if p.grupo_parcela_id}
+    nomes_banco: dict[str, set[str]] = defaultdict(set)
+    if grupos:
+        for g, d in s.execute(select(Lancamento.grupo_parcela_id, Lancamento.descricao_original).where(
+                Lancamento.grupo_parcela_id.in_(grupos), Lancamento.descricao_original.is_not(None))):
+            nomes_banco[g].add(d)
     pares: list[tuple[tuple, int, int]] = []
     for ln in linhas:
         if ln.status not in ("nova", "parcela"):
@@ -544,7 +551,8 @@ def _conciliar(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
                 t.parcela_num and t.parcela_total and p.parcela_num == t.parcela_num
                 and p.parcela_total == t.parcela_total
                 and dif <= max(TOLERANCIA_PARCELA, abs(t.valor) // 100)
-                and _descricoes_parecem(p.descricao, t.descricao))
+                and (_descricoes_parecem(p.descricao, t.descricao)
+                     or any(_descricoes_parecem(d, t.descricao) for d in nomes_banco.get(p.grupo_parcela_id, ()))))
             if casa_parcela:
                 pares.append(((0, dias, dif), ln.indice, p.id))
                 continue

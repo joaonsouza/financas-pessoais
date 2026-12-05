@@ -426,3 +426,18 @@ def test_manual_efetivado_concilia_em_vez_de_duplicar(session):
     assert p.linhas[0].conciliar_com_id == m1.id and p.linhas[0].categoria_id == cat.id
     assert p.linhas[2].conciliar_com_id == m2.id
     assert "lançado à mão" in p.linhas[0].rotulo
+
+
+def test_parcela_renomeada_casa_pela_descricao_do_banco_de_outra_parcela_do_grupo(session):
+    """Caso real: parcelas lançadas à mão como "Celular de presente"; o banco manda "LOJAVIRTUAL*LOJ". Depois que uma
+    parcela foi conciliada (e guardou a descrição do banco), as seguintes do grupo casam mesmo com o nome trocado."""
+    conta = nova_conta(session)
+    ja = novo_lancamento(session, conta, date(2026, 9, 25), -25990, descricao="Celular de presente")
+    ja.parcela_num, ja.parcela_total, ja.grupo_parcela_id = 2, 15, "grupo-celular"
+    ja.descricao_original = "LOJAVIRTUAL*LOJAVIRTUAL"
+    pend = novo_lancamento(session, conta, date(2026, 10, 8), -25990, status="pendente", descricao="Celular de presente")
+    pend.parcela_num, pend.parcela_total, pend.grupo_parcela_id = 3, 15, "grupo-celular"
+    session.flush()
+    t = _t(25, "LOJAVIRTUAL*LOJ", -25990, parcela_num=3, parcela_total=15)
+    p = propor_importacao(session, _res([t]), conta, HOJE_TESTE)
+    assert p.linhas[0].status == "conciliar" and p.linhas[0].conciliar_com_id == pend.id
