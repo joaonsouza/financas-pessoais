@@ -291,6 +291,10 @@ def propor_sincronizacao(s: Session, cliente: ClientePluggy, item_ids: list[str]
             propostas.append(PropostaPorConta(item_id, "", item_id, "cartao", hoje, hoje, erro=str(exc)))
             continue
         for cj in contas_pluggy:
+            if cj.get("type") == "BANK":
+                # a conta corrente não entra aqui, mas fica conhecida para o vínculo em Configurações
+                from app.services.openfinance.contas_correntes import _registrar_vista  # evita import circular
+                _registrar_vista(s, str(cj["id"]), cj.get("name") or str(cj["id"]), item_id)
             if cj.get("type") != "CREDIT":
                 continue
             account_id = str(cj["id"])

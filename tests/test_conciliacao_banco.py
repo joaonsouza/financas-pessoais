@@ -268,3 +268,12 @@ def test_movimento_ja_importado_antes_so_e_registrado(session):
     assert sum(r.values()) == 0
     mov = _mov(session, "m1")
     assert mov.situacao == "conciliado" and mov.lancamento_id == ja.id
+
+
+def test_sincronizar_cartoes_tambem_descobre_a_conta_corrente(session):
+    """Sem esperar a sincronização automática: a tela de Importar já deixa a conta corrente pronta para vincular."""
+    from app.services.openfinance.contas_correntes import contas_banco_para_vincular
+    from app.services.openfinance.sincronizar import propor_sincronizacao
+
+    propor_sincronizacao(session, _cliente([]), ["it1"], date(2026, 10, 5))
+    assert contas_banco_para_vincular(session) == [{"account_id": "acc-cc", "nome": "Corrente Ficticia"}]
