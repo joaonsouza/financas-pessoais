@@ -10,7 +10,7 @@
   </div>
 
   <ul class="flex-1 px-5 divide-y divide-line text-sm">
-    {% for f in faturas_mes %}
+    {% for f in faturas_mes if f.total > 0 %}
       {% set dias = (f.vencimento - hoje).days %}
       {% set paga = f.status_chave == "paga" %}
       {# fatura fechada sem valor: não há o que pagar, então não fica atrasada #}
@@ -43,9 +43,9 @@
         </div>
       </li>
     {% else %}
-      <li class="py-4 text-ink-muted">Nenhum cartão.</li>
+      <li class="py-4 text-ink-muted">Nenhuma fatura a pagar.</li>
     {% endfor %}
-    {% if faturas_mes %}
+    {% if faturas_mes|selectattr("total", ">", 0)|list %}
     <li class="py-4 flex justify-between font-semibold text-base"><span>TOTAL</span><span class="tabular-nums">{{ faturas_mes|sum(attribute="total")|reais }}</span></li>
     {% endif %}
   </ul>
