@@ -49,7 +49,7 @@ def _ligar(s: Session, mov: MovimentoBanco, lanc: Lancamento) -> None:
     """O lançamento passa a ser o movimento do banco: efetivado, com data e valor do banco; nome e categoria ficam."""
     par = s.get(Lancamento, lanc.transferencia_par_id) if lanc.transferencia_par_id else None
     lanc.status, lanc.data, lanc.valor = "efetivado", mov.data, mov.valor
-    lanc.id_externo, lanc.descricao_original = mov.id_externo, mov.descricao[:300]
+    lanc.id_externo, lanc.descricao_original, lanc.origem = mov.id_externo, mov.descricao[:300], "openfinance"
     if par is not None:
         par.status, par.data, par.valor = "efetivado", mov.data, -mov.valor
     mov.situacao, mov.lancamento_id, mov.sugestao_id = "conciliado", lanc.id, None

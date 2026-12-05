@@ -60,6 +60,9 @@ def test_confirmar_e_ignorar_pela_caixa(client, db, conta):
     db.expire_all()
     assert db.get(Lancamento, lanc.id).status == "efetivado"
     assert db.get(MovimentoBanco, m2.id).situacao == "ignorado"
+    # o lançamento confirmado pelo banco ganha o selo na lista
+    assert db.get(Lancamento, lanc.id).confirmado_openfinance
+    assert "Confirmado pelo Open Finance" in client.get("/lancamentos").text
     # resolvido não volta a ser resolvido
     assert client.post(f"/lancamentos/banco/{m2.id}/ignorar").status_code == 400
 
