@@ -39,7 +39,7 @@ from app.services.openfinance.contas_correntes import (
 )
 from app.services.openfinance.sincronizar import (
     IGNORADO, adicionar_item, auto_sync_ativo, consultar_itens, definir_auto_sync, desvincular_conta, ignorar_conta,
-    itens_configurados, nomes_contas_pluggy, pendencias_auto, remover_item, status_dos_itens,
+    itens_configurados, nomes_contas_pluggy, pendencias_auto, remover_item, renomear_item, status_dos_itens,
     ultima_auto_sync, vinculos_pluggy,
 )
 from app.web.deps import Provedores, get_agora, get_hoje, get_provedores, get_session
@@ -642,6 +642,14 @@ async def novo_item_pluggy(request: Request, s: Session = Depends(get_session), 
 async def tirar_item_pluggy(request: Request, s: Session = Depends(get_session)):
     form = await request.form()
     remover_item(s, _campo(form, "item_id"))
+    s.commit()
+    return _voltar("openfinance")
+
+
+@router.post("/openfinance/itens/renomear", response_class=HTMLResponse)
+async def renomear_item_pluggy(request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    renomear_item(s, _campo(form, "item_id"), _campo(form, "nome"))
     s.commit()
     return _voltar("openfinance")
 

@@ -268,7 +268,7 @@
           {% set st = of_status.get(item_id) %}
           <li class="py-3 flex flex-wrap items-start gap-x-4 gap-y-2">
             <div class="flex-1 min-w-48">
-              <div class="font-medium">{{ st.nome if st and st.nome else "Item" }} <span class="font-mono text-xs text-ink-muted break-all">{{ item_id }}</span></div>
+              <div class="font-medium">{{ st.nome if st and st.nome else "Item" }}{% if st and st.conector %} <span class="text-xs text-ink-muted font-normal">({{ st.conector }})</span>{% endif %} <span class="font-mono text-xs text-ink-muted break-all">{{ item_id }}</span></div>
               {% if st %}
                 {% if st.erro %}
                   <div class="text-expense flex items-center gap-1.5"><i data-lucide="alert-circle" class="size-4"></i>{{ st.erro }}</div>
@@ -281,6 +281,12 @@
                 <div class="text-ink-muted">Ainda não testado.</div>
               {% endif %}
             </div>
+            <form method="post" action="/configuracoes/openfinance/itens/renomear" class="flex items-center gap-2" autocomplete="off">
+              <input type="hidden" name="item_id" value="{{ item_id }}">
+              <label class="sr-only" for="apelido-{{ item_id }}">Nome do item {{ item_id }}</label>
+              <input id="apelido-{{ item_id }}" name="nome" value="{{ st.nome if st and st.conector else '' }}" placeholder="Dar um nome" maxlength="60" class="{{ campo }} w-44">
+              <button class="{{ botao_texto }}" aria-label="Renomear o item {{ item_id }}"><i data-lucide="pencil" class="size-4"></i>Renomear</button>
+            </form>
             <form method="post" action="/configuracoes/openfinance/itens/remover">
               <input type="hidden" name="item_id" value="{{ item_id }}">
               <button class="{{ botao_perigo }}" aria-label="Remover o item {{ item_id }}" onclick="return confirm('Remover este item?')"><i data-lucide="trash-2" class="size-4"></i>Remover</button>

@@ -28,6 +28,7 @@ CHAVE_NOMES = "pluggy_nomes_contas"
 CHAVE_AUTO_SYNC = "pluggy_auto_sync"
 CHAVE_ULTIMA_AUTO_SYNC = "pluggy_ultima_auto_sync"
 CHAVE_PENDENCIAS_AUTO = "pluggy_pendencias_auto"
+CHAVE_APELIDOS_ITENS = "pluggy_apelidos_itens"  # {item_id: nome dado pelo usuário}
 IGNORADO = "ignorado"
 
 
@@ -40,6 +41,7 @@ class StatusItem:
     consentimento_ate: str | None = None  # ISO (data)
     alertas: list[str] = field(default_factory=list)
     erro: str | None = None
+    conector: str = ""                    # nome do conector na Pluggy quando há apelido (ex.: "MeuPluggy")
 
     @property
     def ok(self) -> bool:
@@ -82,6 +84,22 @@ def remover_item(s: Session, item_id: str) -> None:
     set_config(s, CHAVE_ITENS, [i for i in itens_configurados(s) if i != item_id])
     status = {k: v for k, v in (get_config(s, CHAVE_STATUS, {}) or {}).items() if k != item_id}
     set_config(s, CHAVE_STATUS, status)
+    renomear_item(s, item_id, "")
+
+
+def apelidos_itens(s: Session) -> dict[str, str]:
+    return dict(get_config(s, CHAVE_APELIDOS_ITENS, {}) or {})
+
+
+def renomear_item(s: Session, item_id: str, nome: str) -> None:
+    """Dá um nome ao item (o Meu Pluggy chama todas as conexões de "MeuPluggy"). Nome vazio volta ao da Pluggy."""
+    apelidos = apelidos_itens(s)
+    nome = nome.strip()[:60]
+    if nome:
+        apelidos[item_id] = nome
+    else:
+        apelidos.pop(item_id, None)
+    set_config(s, CHAVE_APELIDOS_ITENS, apelidos)
 
 
 # ---------- vínculos em config (preserva Conta.identificador_externo dos arquivos) ----------
@@ -185,7 +203,15 @@ def consultar_itens(s: Session, cliente: ClientePluggy, item_ids: list[str], hoj
 
 
 def status_dos_itens(s: Session) -> dict[str, StatusItem]:
-    return {k: StatusItem(**v) for k, v in (get_config(s, CHAVE_STATUS, {}) or {}).items()}
+    """Status guardado de cada item, com o apelido no lugar do nome do conector quando houver."""
+    apelidos = apelidos_itens(s)
+    saida = {}
+    for k, v in (get_config(s, CHAVE_STATUS, {}) or {}).items():
+        st = StatusItem(**v)
+        if apelidos.get(k):
+            st.conector, st.nome = st.nome, apelidos[k]
+        saida[k] = st
+    return saida
 
 
 # ---------- última sincronização ----------

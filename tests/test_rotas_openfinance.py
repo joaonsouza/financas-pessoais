@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from app.models import Conta, Lancamento
 from app.services.openfinance.pluggy import KEYRING_ID, KEYRING_SEGREDO, KEYRING_SERVICO
 from app.services.openfinance.sincronizar import (
-    adicionar_item, conta_ignorada, registrar_sincronizacao, vinculos_pluggy,
+    adicionar_item, conta_ignorada, itens_configurados, registrar_sincronizacao, vinculos_pluggy,
 )
 from app.web.templating import templates
 from tests.conftest import HOJE_TESTE
@@ -79,6 +79,18 @@ def test_testar_conexao_mostra_status_dos_itens(client, db, app_teste, keyring_f
     r = client.post("/configuracoes/openfinance/testar")
     assert r.status_code == 200 and "Conexão funcionando: 1 de 1" in r.text
     assert "Banco Ficticio" in r.text and "Conexão em dia" in r.text
+
+
+def test_renomear_item_mostra_o_apelido_no_lugar_do_conector(client, db, app_teste, keyring_falso):
+    _configurar(db, keyring_falso, app_teste)
+    client.post("/configuracoes/openfinance/testar")
+    item_id = itens_configurados(db)[0]
+    client.post("/configuracoes/openfinance/itens/renomear", data={"item_id": item_id, "nome": "Meu Banco Teste"})
+    html = client.get("/configuracoes?aba=openfinance").text
+    assert "Meu Banco Teste" in html and "(Banco Ficticio)" in html
+    client.post("/configuracoes/openfinance/itens/renomear", data={"item_id": item_id, "nome": ""})
+    html = client.get("/configuracoes?aba=openfinance").text
+    assert "Meu Banco Teste" not in html and "Banco Ficticio" in html
 
 
 def test_testar_sem_chaves_ou_itens(client, db, app_teste):
