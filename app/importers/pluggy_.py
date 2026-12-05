@@ -148,7 +148,9 @@ def resultado_de_conta(conta_json: dict, transacoes_json: list[dict],
         if status == "PENDING" and fechamento_aberta is not None and data > fechamento_aberta:
             continue  # parcela de fatura futura: o app já projeta as parcelas pendentes
 
-        valor = abs(centavos(t["amount"]))
+        # compra em outra moeda: `amount` vem em USD etc.; o valor da fatura em reais é `amountInAccountCurrency`
+        em_reais = t.get("amountInAccountCurrency")
+        valor = abs(centavos(em_reais if em_reais is not None else t["amount"]))
         if t["type"] == "DEBIT":  # o sinal vem do tipo, nunca do sinal cru do amount
             valor = -valor
 
