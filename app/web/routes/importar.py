@@ -23,6 +23,9 @@ from app.services.importacao import (
     propor_importacao,
 )
 from app.services.openfinance.pluggy import ClientePluggy, OpenFinanceErro, criar_cliente, obter_chaves
+from app.services.openfinance.contas_correntes import (
+    painel_contas_correntes, sincronizar_contas_correntes, vincular_conta_corrente,
+)
 from app.services.openfinance.sincronizar import (
     PropostaPorConta,
     StatusItem,
@@ -339,6 +342,7 @@ class GrupoSincronizacao:
     tokens: dict[int, str] = field(default_factory=dict)
     feitas: dict[int, tuple[int, int, int]] = field(default_factory=dict)  # (novas, conciliadas, duplicadas)
     avisos: dict[int, str] = field(default_factory=dict)
+    conta_corrente: dict | None = None  # resultado do último "Conciliar agora" das contas correntes
 
 
 def _cliente_pluggy(request: Request) -> ClientePluggy | None:
@@ -366,7 +370,7 @@ def _tela_grupo(request: Request, s: Session, token: str, grupo: GrupoSincroniza
                 erro: str | None = None, status_code: int = 200):
     armazem = _armazem(request)
     return render(request, "importar/openfinance.html", {
-        "token": token, "grupo": grupo, "erro": erro,
+        "token": token, "grupo": grupo, "erro": erro, "cc": painel_contas_correntes(s),
         "ativos": {i: armazem.obter(t) is not None for i, t in grupo.tokens.items()},
         "pode_todas": any(pc.proposta is not None and i not in grupo.feitas and armazem.obter(grupo.tokens.get(i, "")) is not None
                           for i, pc in enumerate(grupo.pcs)),
@@ -506,6 +510,70 @@ def reativar_conta_pluggy(token: str, idx: int, request: Request, s: Session = D
                     )
             except OpenFinanceErro as exc:
                 pc.erro = str(exc)
+    return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
+
+
+@router.post("/sincronizacao/{token}/contas-correntes/conciliar")
+def conciliar_contas_correntes_pluggy(token: str, request: Request, s: Session = Depends(get_session),
+                                      hoje: date = Depends(get_hoje)):
+    grupo = _grupo(request, token)
+    if grupo is None:
+        return _tela_inicial(request, s, hoje, status_code=404, erro="Essa sincronização expirou. Sincronize de novo.")
+    cliente = _cliente_pluggy(request)
+    if cliente is None:
+        return _tela_grupo(request, s, token, grupo, erro="Configure as chaves em Configurações › Open Finance.",
+                           status_code=422)
+    try:
+        grupo.conta_corrente = sincronizar_contas_correntes(s, cliente, itens_configurados(s), hoje)
+        s.commit()
+    except OpenFinanceErro as exc:
+        s.rollback()
+        return _tela_grupo(request, s, token, grupo, erro=str(exc), status_code=502)
+    return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
+
+
+@router.post("/sincronizacao/{token}/contas-correntes/vincular")
+async def vincular_conta_corrente_sync(token: str, request: Request, s: Session = Depends(get_session),
+                                       hoje: date = Depends(get_hoje)):
+    grupo = _grupo(request, token)
+    if grupo is None:
+        return _tela_inicial(request, s, hoje, status_code=404, erro="Essa sincronização expirou. Sincronize de novo.")
+    form = await request.form()
+    try:
+        texto_desde = str(form.get("desde", "")).strip()
+        desde = date.fromisoformat(texto_desde) if texto_desde else hoje
+        conta_id = str(form.get("conta_id", ""))
+        if not conta_id.isdigit():
+            raise ValueError("escolha a conta corrente do app")
+        vincular_conta_corrente(s, str(form.get("account_id", "")), int(conta_id), desde)
+        s.commit()
+    except ValueError as exc:
+        s.rollback()
+        return _tela_grupo(request, s, token, grupo, erro=str(exc), status_code=422)
+    return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
+
+
+@router.post("/sincronizacao/{token}/contas-correntes/ignorar")
+async def ignorar_conta_corrente_sync(token: str, request: Request, s: Session = Depends(get_session),
+                                      hoje: date = Depends(get_hoje)):
+    grupo = _grupo(request, token)
+    if grupo is None:
+        return _tela_inicial(request, s, hoje, status_code=404, erro="Essa sincronização expirou. Sincronize de novo.")
+    form = await request.form()
+    ignorar_conta(s, str(form.get("account_id", "")))
+    s.commit()
+    return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
+
+
+@router.post("/sincronizacao/{token}/contas-correntes/reativar")
+async def reativar_conta_corrente_sync(token: str, request: Request, s: Session = Depends(get_session),
+                                       hoje: date = Depends(get_hoje)):
+    grupo = _grupo(request, token)
+    if grupo is None:
+        return _tela_inicial(request, s, hoje, status_code=404, erro="Essa sincronização expirou. Sincronize de novo.")
+    form = await request.form()
+    desvincular_conta(s, str(form.get("account_id", "")))
+    s.commit()
     return RedirectResponse(f"/importar/sincronizacao/{token}", status_code=303)
 
 

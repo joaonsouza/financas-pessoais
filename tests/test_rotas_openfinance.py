@@ -133,7 +133,8 @@ def test_fluxo_vincular_confirmar_sem_duplicar_e_preserva_id_arquivo(client, db,
     pagina = client.get(f"/importar/sincronizacao/{token}")
     assert pagina.status_code == 200
     assert "Cartao Ficticio Gold" in pagina.text
-    assert "Conta Corrente Ficticia" not in pagina.text  # só cartões
+    # a conta corrente não vira proposta de cartão: aparece só na seção de contas correntes
+    assert "Conta Corrente Ficticia" not in pagina.text.split('id="titulo-cc"')[0]
     assert "Qual cartão do app é este?" in pagina.text
     assert "Confirmar todas" not in pagina.text  # nada vinculado ainda
 
@@ -276,3 +277,27 @@ def test_selo_open_finance_nas_contas_e_cartoes_vinculados(client, db):
     assert "Vinculada ao Open Finance" in client.get(f"/cartoes/{cartao.id}").text
     assert "Vinculada ao Open Finance" in client.get(f"/contas/{corrente.id}").text
     assert "Vinculada ao Open Finance" not in client.get(f"/cartoes/{outro.id}").text
+
+
+def test_contas_correntes_na_tela_de_sincronizacao(client, db, app_teste, keyring_falso):
+    _configurar(db, keyring_falso, app_teste)
+    corrente = db.scalar(select(Conta).where(Conta.nome == "Conta Base"))
+    token = _token_grupo(client.post("/importar/sincronizar", follow_redirects=False))
+    html = client.get(f"/importar/sincronizacao/{token}").text
+    assert "Contas correntes" in html and "Conta Corrente Ficticia" in html and "Qual conta do app é esta?" in html
+
+    base = f"/importar/sincronizacao/{token}/contas-correntes"
+    r = client.post(f"{base}/vincular", data={"account_id": "acc-corrente-0001", "conta_id": str(corrente.id),
+                                              "desde": "2026-10-01"}, follow_redirects=False)
+    assert r.status_code == 303
+    html = client.get(f"/importar/sincronizacao/{token}").text
+    assert "Conciliando a partir de 01/10/2026" in html and "Conciliar agora" in html
+
+    client.post(f"{base}/conciliar")
+    html = client.get(f"/importar/sincronizacao/{token}").text
+    assert "Conciliação feita" in html
+
+    client.post(f"{base}/ignorar", data={"account_id": "acc-corrente-0001"})
+    assert "(ignorada)" in client.get(f"/importar/sincronizacao/{token}").text
+    client.post(f"{base}/reativar", data={"account_id": "acc-corrente-0001"})
+    assert "Qual conta do app é esta?" in client.get(f"/importar/sincronizacao/{token}").text

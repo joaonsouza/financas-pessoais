@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.importers.pluggy_ import resultado_de_conta
@@ -77,6 +78,34 @@ def contas_banco_para_vincular(s: Session) -> list[dict]:
     vinculos = vinculos_pluggy(s)
     return sorted(({"account_id": a, "nome": d.get("nome") or a} for a, d in contas_banco_vistas(s).items()
                    if a not in vinculos), key=lambda x: x["nome"].casefold())
+
+
+def painel_contas_correntes(s: Session) -> dict:
+    """Contas correntes vistas na Pluggy para a tela de sincronização: vinculadas, a vincular e ignoradas."""
+    from app.services.openfinance.conciliacao_banco import movimentos_abertos
+    from app.services.saldos import saldo_atual
+
+    vinculos = vinculos_pluggy(s)
+    saldos = get_config(s, CHAVE_SALDOS_BANCO, {}) or {}
+    abertos = movimentos_abertos(s)
+    painel: dict[str, list] = {"vinculadas": [], "para_vincular": [], "ignoradas": []}
+    for account_id, dados in sorted(contas_banco_vistas(s).items(), key=lambda x: (x[1].get("nome") or x[0]).casefold()):
+        item = {"account_id": account_id, "nome": dados.get("nome") or account_id}
+        if vinculos.get(account_id) == IGNORADO:
+            painel["ignoradas"].append(item)
+            continue
+        conta = conta_corrente_vinculada(s, account_id)
+        if conta is None:
+            painel["para_vincular"].append(item)
+            continue
+        banco = saldos.get(account_id)
+        painel["vinculadas"].append({
+            **item, "conta": conta, "desde": conciliar_desde(s, account_id), "ultima": ultima_sync_da_conta(s, account_id),
+            "saldo_banco": banco["saldo"] if banco else None, "saldo_banco_em": _data_iso(banco["em"]) if banco else None,
+            "saldo_app": saldo_atual(s, conta), "abertos": len(abertos.get(conta.id, [])),
+        })
+    painel["candidatas"] = list(s.scalars(select(Conta).where(Conta.ativa, Conta.tipo == "corrente").order_by(Conta.nome)))
+    return painel
 
 
 def sincronizar_contas_correntes(s: Session, cliente: ClientePluggy, item_ids: list[str], hoje: date) -> dict:
