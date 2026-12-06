@@ -98,6 +98,18 @@ def test_segunda_rodada_nao_repete_nem_volta_ignorado(session):
     assert _mov(session, "m1").situacao == "ignorado"
 
 
+def test_sem_lancamento_tenta_de_novo_quando_o_lancamento_aparece_depois(session):
+    conta = nova_conta(session)
+    txs = [_t(20, "Pix enviado Fulano", -12630, "m1")]
+    conciliar_movimentos(session, conta, txs, DESDE)
+    assert _mov(session, "m1").situacao == "sem_lancamento"
+    lanc = novo_lancamento(session, conta, date(2026, 10, 17), -12630, status="pendente", descricao="Presente")
+    r = conciliar_movimentos(session, conta, txs, DESDE)
+    assert r["conciliados"] == 1
+    assert _mov(session, "m1").lancamento_id == lanc.id and lanc.status == "efetivado"
+    assert len(list(session.scalars(select(MovimentoBanco)))) == 1
+
+
 def test_lancamento_usado_por_um_movimento_nao_serve_para_outro(session):
     conta = nova_conta(session)
     lanc = novo_lancamento(session, conta, date(2026, 10, 10), -1552, status="pendente", descricao="Gás")

@@ -75,8 +75,26 @@ def _pares_pix_cartao(transacoes: list[TransacaoBruta]) -> set[int]:
     return usados
 
 
+def _casar(s: Session, mov: MovimentoBanco, candidatos: list[Lancamento], usados: set[int]) -> str:
+    """Procura o lançamento do movimento: um só de valor exato liga; exato repetido ou parecido vira sugestão."""
+    livres = [c for c in candidatos if c.id not in usados and _perto(c, mov.data)]
+    exatos = [c for c in livres if c.valor == mov.valor]
+    if len(exatos) == 1:
+        s.flush()
+        _ligar(s, mov, exatos[0])
+        usados.add(exatos[0].id)
+        return "conciliados"
+    opcoes = exatos or [c for c in livres if _parecido(c, mov.valor)]
+    if opcoes:
+        mov.situacao = "confirmar"
+        mov.sugestao_id = min(opcoes, key=lambda c: (abs((c.data - mov.data).days), c.id)).id
+        return "confirmar"
+    return "sem_lancamento"
+
+
 def conciliar_movimentos(s: Session, conta: Conta, transacoes: list[TransacaoBruta], desde: date) -> dict[str, int]:
-    """Grava os movimentos novos (a partir de `desde`) e concilia o que der. Movimento já visto não é tocado."""
+    """Grava os movimentos novos (a partir de `desde`) e concilia o que der. Movimento já resolvido não é tocado;
+    o que ficou sem lançamento é tentado de novo, porque o lançamento pode ter sido criado depois."""
     vistos = set(s.scalars(select(MovimentoBanco.id_externo).where(MovimentoBanco.conta_id == conta.id)))
     novos = [t for t in transacoes if t.id_externo and t.id_externo not in vistos and t.data >= desde]
     novos.sort(key=lambda t: (t.data, t.id_externo))
@@ -84,9 +102,21 @@ def conciliar_movimentos(s: Session, conta: Conta, transacoes: list[TransacaoBru
     pares = _pares_pix_cartao(novos)
     usados: set[int] = set()
     candidatos = _candidatos(s, conta.id, set())
+    pendentes = list(s.scalars(select(MovimentoBanco).where(
+        MovimentoBanco.conta_id == conta.id, MovimentoBanco.situacao == "sem_lancamento")
+        .order_by(MovimentoBanco.data, MovimentoBanco.id)))
     # já ligado antes por importação (mesmo id do banco num lançamento da conta): só registra, sem perguntar
+    ids = [t.id_externo for t in novos] + [m.id_externo for m in pendentes]
     carimbados = {l.id_externo: l.id for l in s.scalars(select(Lancamento).where(
-        Lancamento.conta_id == conta.id, Lancamento.id_externo.in_([t.id_externo for t in novos])))}
+        Lancamento.conta_id == conta.id, Lancamento.id_externo.in_(ids)))}
+    for mov in pendentes:
+        if mov.id_externo in carimbados:
+            mov.situacao, mov.lancamento_id = "conciliado", carimbados[mov.id_externo]
+            contagem["conciliados"] += 1
+            continue
+        resultado = _casar(s, mov, candidatos, usados)
+        if resultado != "sem_lancamento":
+            contagem[resultado] += 1
     for i, t in enumerate(novos):
         mov = MovimentoBanco(conta_id=conta.id, id_externo=t.id_externo, data=t.data, valor=t.valor,
                              descricao=(t.descricao_original or t.descricao)[:300], situacao="sem_lancamento",
@@ -99,21 +129,7 @@ def conciliar_movimentos(s: Session, conta: Conta, transacoes: list[TransacaoBru
             mov.situacao = "ignorado"
             contagem["ignorados"] += 1
             continue
-        livres = [c for c in candidatos if c.id not in usados and _perto(c, t.data)]
-        exatos = [c for c in livres if c.valor == t.valor]
-        if len(exatos) == 1:
-            s.flush()
-            _ligar(s, mov, exatos[0])
-            usados.add(exatos[0].id)
-            contagem["conciliados"] += 1
-            continue
-        opcoes = exatos or [c for c in livres if _parecido(c, t.valor)]
-        if opcoes:
-            mov.situacao = "confirmar"
-            mov.sugestao_id = min(opcoes, key=lambda c: (abs((c.data - t.data).days), c.id)).id
-            contagem["confirmar"] += 1
-        else:
-            contagem["sem_lancamento"] += 1
+        contagem[_casar(s, mov, candidatos, usados)] += 1
     s.flush()
     return contagem
 
