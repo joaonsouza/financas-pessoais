@@ -23,8 +23,8 @@
 {% set cartao_css = "bg-card rounded-[20px] border border-line shadow-[0_4px_6px_rgba(0,0,0,0.04)]" %}
 {% set botao = "inline-flex items-center gap-2 bg-primary text-white rounded-xl px-4 h-11 font-medium hover:bg-primary-strong transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
 {% set selo = {"paga": "bg-income/15 text-income", "vencida": "bg-expense text-white", "fechada": "bg-warning/15 text-warning", "paga_parcial": "bg-warning/15 text-warning", "aberta": "bg-primary-soft text-primary"} %}
-<div x-data="{ aba: '{{ aba_inicial }}' }" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-  <div class="lg:col-span-2 space-y-4">
+<div x-data="{ aba: '{{ aba_inicial }}' }" class="grid grid-cols-1 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+  <div class="lg:col-span-2 xl:col-span-3 space-y-4">
     <div class="inline-flex bg-card border border-line rounded-full p-1 text-sm" role="tablist" aria-label="Faturas">
       {% for valor, rotulo in [("abertas", "Faturas abertas"), ("fechadas", "Faturas fechadas"), ("mes", "Por mês")] %}
       <button type="button" role="tab" :aria-selected="aba === '{{ valor }}'" @click="aba = '{{ valor }}'"
@@ -47,16 +47,18 @@
     </nav>
 
     {# organizar: arrasta (PC) ou setas (celular/teclado); cada movimento salva a ordem na hora #}
-    <div x-data="organizarLista('cartao', '/cartoes/ordem')" @organizar.window="alternar($event)" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {{ m.aviso_organizar("md:col-span-2") }}
+    <div x-data="organizarLista('cartao', '/cartoes/ordem')" @organizar.window="alternar($event)" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      {{ m.aviso_organizar("md:col-span-2 xl:col-span-3") }}
       {% for r in resumos %}
       {% set pct = r.usado_pct %}
       <article x-data="{ menu: false }" data-cartao="{{ r.cartao.id }}" :draggable="organizando" @dragstart="iniciar($event)" @dragover="sobre($event)" @drop.prevent @dragend="soltar()"
                :class="organizando && 'ring-2 ring-primary/40 cursor-move'" class="{{ cartao_css }} flex flex-col">
         <header class="flex items-center gap-3 px-5 pt-5">
           {{ m.avatar(r.cartao.nome, r.cartao.cor, "size-11", "text-sm") }}
-          <a href="/cartoes/{{ r.cartao.id }}" class="flex-1 min-w-0 font-semibold text-base truncate hover:text-primary cursor-pointer">{{ r.cartao.nome }}</a>
-          {{ m.selo_openfinance(r.cartao.id, openfinance, open_finance_ativo) }}
+          <div class="flex-1 min-w-0">
+            <a href="/cartoes/{{ r.cartao.id }}" class="block font-semibold text-base truncate hover:text-primary cursor-pointer">{{ r.cartao.nome }}</a>
+            {{ m.selo_openfinance(r.cartao.id, openfinance, open_finance_ativo) }}
+          </div>
           <div x-show="organizando" x-cloak class="flex">
             <button type="button" @click="mover($el, -1)" aria-label="Subir {{ r.cartao.nome }}" title="Subir" class="size-11 rounded-xl flex items-center justify-center text-primary hover:bg-primary-soft cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"><i data-lucide="arrow-up" class="size-5"></i></button>
             <button type="button" @click="mover($el, 1)" aria-label="Descer {{ r.cartao.nome }}" title="Descer" class="size-11 rounded-xl flex items-center justify-center text-primary hover:bg-primary-soft cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"><i data-lucide="arrow-down" class="size-5"></i></button>
