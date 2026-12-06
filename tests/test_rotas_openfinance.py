@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from app.models import Conta, Lancamento
 from app.services.openfinance.pluggy import KEYRING_ID, KEYRING_SEGREDO, KEYRING_SERVICO
 from app.services.openfinance.sincronizar import (
-    adicionar_item, conta_ignorada, registrar_sincronizacao, vinculos_pluggy,
+    adicionar_item, conta_ignorada, itens_configurados, registrar_sincronizacao, vinculos_pluggy,
 )
 from app.web.templating import templates
 from tests.conftest import HOJE_TESTE
@@ -81,6 +81,18 @@ def test_testar_conexao_mostra_status_dos_itens(client, db, app_teste, keyring_f
     assert "Banco Ficticio" in r.text and "Conexão em dia" in r.text
 
 
+def test_renomear_item_mostra_o_apelido_no_lugar_do_conector(client, db, app_teste, keyring_falso):
+    _configurar(db, keyring_falso, app_teste)
+    client.post("/configuracoes/openfinance/testar")
+    item_id = itens_configurados(db)[0]
+    client.post("/configuracoes/openfinance/itens/renomear", data={"item_id": item_id, "nome": "Meu Banco Teste"})
+    html = client.get("/configuracoes?aba=openfinance").text
+    assert "Meu Banco Teste" in html and "(Banco Ficticio)" in html
+    client.post("/configuracoes/openfinance/itens/renomear", data={"item_id": item_id, "nome": ""})
+    html = client.get("/configuracoes?aba=openfinance").text
+    assert "Meu Banco Teste" not in html and "Banco Ficticio" in html
+
+
 def test_testar_sem_chaves_ou_itens(client, db, app_teste):
     assert "Guarde o Client ID" in client.post("/configuracoes/openfinance/testar").text
     app_teste.state.cliente_pluggy = cliente_fake()
@@ -121,7 +133,8 @@ def test_fluxo_vincular_confirmar_sem_duplicar_e_preserva_id_arquivo(client, db,
     pagina = client.get(f"/importar/sincronizacao/{token}")
     assert pagina.status_code == 200
     assert "Cartao Ficticio Gold" in pagina.text
-    assert "Conta Corrente Ficticia" not in pagina.text  # só cartões
+    # a conta corrente não vira proposta de cartão: aparece só na seção de contas correntes
+    assert "Conta Corrente Ficticia" not in pagina.text.split('id="titulo-cc"')[0]
     assert "Qual cartão do app é este?" in pagina.text
     assert "Confirmar todas" not in pagina.text  # nada vinculado ainda
 
@@ -244,3 +257,48 @@ def test_toggle_sincronizacao_automatica(client, db):
     client.post("/configuracoes/openfinance/auto", data={"ativo": "1"})
     db.expire_all()
     assert auto_sync_ativo(db)
+
+
+def test_selo_open_finance_nas_contas_e_cartoes_vinculados(client, db):
+    from app.services.openfinance.sincronizar import vincular_conta
+
+    corrente = nova_conta(db, "Corrente Selo")
+    cartao = novo_cartao(db, "Cartão Selo", pagadora=corrente)
+    outro = novo_cartao(db, "Cartão Sem Selo", pagadora=corrente)
+    vincular_conta(db, "acc-cc", corrente.id)
+    vincular_conta(db, "acc-cartao", cartao.id)
+    registrar_sincronizacao(db, "acc-cartao", date(2026, 10, 4))
+    db.commit()
+
+    contas = client.get("/contas").text
+    assert contas.count("Vinculada ao Open Finance") == 1 and "ainda não sincronizada" in contas
+    cartoes = client.get("/cartoes").text
+    assert cartoes.count("Vinculada ao Open Finance") == 1 and "sincronizada em 04/10/2026" in cartoes
+    assert "Vinculada ao Open Finance" in client.get(f"/cartoes/{cartao.id}").text
+    assert "Vinculada ao Open Finance" in client.get(f"/contas/{corrente.id}").text
+    assert "Vinculada ao Open Finance" not in client.get(f"/cartoes/{outro.id}").text
+
+
+def test_contas_correntes_na_tela_de_sincronizacao(client, db, app_teste, keyring_falso):
+    _configurar(db, keyring_falso, app_teste)
+    corrente = db.scalar(select(Conta).where(Conta.nome == "Conta Base"))
+    token = _token_grupo(client.post("/importar/sincronizar", follow_redirects=False))
+    html = client.get(f"/importar/sincronizacao/{token}").text
+    assert "Contas correntes" in html and "Conta Corrente Ficticia" in html and "Qual conta do app é esta?" in html
+
+    base = f"/importar/sincronizacao/{token}/contas-correntes"
+    r = client.post(f"{base}/vincular", data={"account_id": "acc-corrente-0001", "conta_id": str(corrente.id),
+                                              "desde": "2026-10-01"}, follow_redirects=False)
+    assert r.status_code == 303
+    html = client.get(f"/importar/sincronizacao/{token}").text
+    assert "Conciliando a partir de 01/10/2026" in html
+
+    # sincronizar de novo já concilia a conta corrente vinculada
+    token = _token_grupo(client.post("/importar/sincronizar", follow_redirects=False))
+    base = f"/importar/sincronizacao/{token}/contas-correntes"
+    assert "Conciliadas nesta sincronização" in client.get(f"/importar/sincronizacao/{token}").text
+
+    client.post(f"{base}/ignorar", data={"account_id": "acc-corrente-0001"})
+    assert "(ignorada)" in client.get(f"/importar/sincronizacao/{token}").text
+    client.post(f"{base}/reativar", data={"account_id": "acc-corrente-0001"})
+    assert "Qual conta do app é esta?" in client.get(f"/importar/sincronizacao/{token}").text

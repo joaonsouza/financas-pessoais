@@ -155,3 +155,20 @@ def test_dicas_de_categoria_da_pluggy(session):
         sug = sugerir_categoria(session, desc, dica)
         assert (sug.origem, sug.categoria_id) == ("dica", ids[esperado]), dica
     assert sugerir_categoria(session, "COMPRA QUALQUER", "Shopping").categoria_id is None
+
+
+def test_compra_internacional_usa_valor_em_reais():
+    # a Pluggy manda `amount` na moeda da compra; o valor que vai para a fatura é `amountInAccountCurrency`
+    txs = [{"id": "tx-usd", "date": "2026-10-05T00:00:00.000Z", "description": "Software Exterior Inc",
+            "amount": Decimal("10.00"), "amountInAccountCurrency": Decimal("55.40"), "currencyCode": "USD",
+            "type": "DEBIT", "status": "POSTED"}]
+    r = resultado_de_conta(conta("CREDIT"), txs, carregar("faturas.json")["results"])
+    assert [t.valor for t in r.transacoes] == [-5540]
+
+
+def test_inclusao_de_pagamento_e_pagamento_de_fatura():
+    # o C6 manda o pagamento da fatura como "Inclusao de Pagamento Ciclo Corrente"
+    txs = [{"id": "tx-pag", "date": "2026-10-05T00:00:00.000Z", "description": "Inclusao de Pagamento Ciclo Corrente",
+            "amount": Decimal("-100.00"), "type": "CREDIT", "status": "POSTED"}]
+    r = resultado_de_conta(conta("CREDIT"), txs, carregar("faturas.json")["results"])
+    assert [(t.valor, t.tipo_sugerido) for t in r.transacoes] == [(10000, "pagamento_fatura")]

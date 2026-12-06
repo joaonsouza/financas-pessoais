@@ -104,6 +104,62 @@
   {% endfor %}
 </div>
 
+{% if cc.vinculadas or cc.para_vincular or cc.ignoradas %}
+  <section class="{{ cartao_css }} p-5 mt-6" aria-labelledby="titulo-cc">
+    <div class="flex flex-wrap items-center gap-3">
+      <h2 id="titulo-cc" class="font-semibold flex items-center gap-2"><i data-lucide="landmark" class="size-5 text-primary"></i>Contas correntes</h2>
+    </div>
+    <p class="text-sm text-ink-muted mt-1">Conciliadas a cada sincronização: o que casa com os seus lançamentos concilia sozinho; o resto fica no topo de <a href="/lancamentos" class="text-primary hover:underline">Lançamentos</a> para você decidir.</p>
+    {% if grupo.conta_corrente %}{% set r = grupo.conta_corrente %}
+      <div role="status" class="mt-3 text-sm text-income flex items-center gap-1.5"><i data-lucide="check-circle" class="size-4"></i>Conciliadas nesta sincronização: {{ r.conciliados }} conciliado{{ "s" if r.conciliados != 1 }} · {{ r.confirmar }} para confirmar · {{ r.sem_lancamento }} sem lançamento · {{ r.ignorados }} ignorado{{ "s" if r.ignorados != 1 }}.</div>
+      {% for p in r.pendencias %}<p role="alert" class="mt-1 text-sm text-warning flex items-center gap-1.5"><i data-lucide="alert-triangle" class="size-4"></i>{{ p }}</p>{% endfor %}
+    {% endif %}
+    <ul class="mt-3 divide-y divide-line text-sm">
+      {% for v in cc.vinculadas %}
+        <li class="py-3 flex flex-wrap items-start gap-x-6 gap-y-2" data-conta-corrente="{{ v.account_id }}">
+          <div class="min-w-0 flex-1">
+            <div class="font-semibold">{{ v.nome }} <span class="font-normal text-ink-muted">· {{ v.conta.nome }}</span></div>
+            <div class="text-ink-muted mt-0.5">Conciliando a partir de {{ v.desde|data_br if v.desde else "hoje" }} · {{ "última sincronização em " ~ (v.ultima|data_br) if v.ultima else "ainda não sincronizada" }}</div>
+          </div>
+          <div class="text-ink-muted tabular-nums text-right">
+            {% if v.saldo_banco is not none %}<div>Banco {{ v.saldo_banco|reais }} · app {{ v.saldo_app|reais }}</div>{% endif %}
+            {% if v.abertos %}<a href="/lancamentos" class="text-warning hover:underline">{{ v.abertos }} movimento{{ "s" if v.abertos != 1 }} para decidir</a>{% else %}<span class="text-income">Tudo conciliado</span>{% endif %}
+          </div>
+        </li>
+      {% endfor %}
+      {% for v in cc.para_vincular %}
+        <li class="py-3 flex flex-wrap items-end gap-3" data-conta-corrente="{{ v.account_id }}">
+          <div class="min-w-48 flex-1 font-semibold self-center">{{ v.nome }}</div>
+          <form method="post" action="/importar/sincronizacao/{{ token }}/contas-correntes/vincular" class="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="account_id" value="{{ v.account_id }}">
+            <label class="{{ rotulo_css }}">Qual conta do app é esta?
+              <select name="conta_id" required class="{{ campo }} min-w-48">
+                <option value="">Escolha…</option>
+                {% for c in cc.candidatas %}<option value="{{ c.id }}">{{ c.nome }}</option>{% endfor %}
+              </select>
+            </label>
+            <label class="{{ rotulo_css }}">Conciliar a partir de<input type="date" name="desde" class="{{ campo }}"></label>
+            <button class="{{ botao }}"><i data-lucide="link" class="size-4"></i>Vincular</button>
+          </form>
+          <form method="post" action="/importar/sincronizacao/{{ token }}/contas-correntes/ignorar">
+            <input type="hidden" name="account_id" value="{{ v.account_id }}">
+            <button class="{{ botao_sutil }}"><i data-lucide="eye-off" class="size-4"></i>Ignorar conta</button>
+          </form>
+        </li>
+      {% endfor %}
+      {% for v in cc.ignoradas %}
+        <li class="py-2.5 flex flex-wrap items-center gap-3" data-conta-corrente="{{ v.account_id }}">
+          <span class="flex-1 min-w-48 text-ink-muted">{{ v.nome }} <span class="text-xs">(ignorada)</span></span>
+          <form method="post" action="/importar/sincronizacao/{{ token }}/contas-correntes/reativar">
+            <input type="hidden" name="account_id" value="{{ v.account_id }}">
+            <button class="{{ botao_sutil }}"><i data-lucide="rotate-ccw" class="size-4"></i>Reativar</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
 {% if ignorados_lista %}
   <section class="{{ cartao_css }} p-5 mt-6 text-sm" aria-labelledby="titulo-ignorados">
     <h2 id="titulo-ignorados" class="font-semibold text-ink-muted mb-3">Cartões ignorados</h2>

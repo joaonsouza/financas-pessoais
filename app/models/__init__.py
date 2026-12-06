@@ -11,6 +11,7 @@ from app.models.investimento import (
     TaxaTesouro, AtivoDesejado, Carteira, MetaAtivoCarteira, MetaClasseCarteira,
 )
 from app.models.lancamento import Lancamento, Tag, lancamento_tag
+from app.models.movimento_banco import SITUACOES_ABERTAS, SITUACOES_MOVIMENTO, MovimentoBanco
 from app.models.perfil_csv import PerfilCsv
 from app.models.planejamento import (
     HORIZONTES, TIPOS_META, AjusteMes, Meta, Orcamento, Provisao, alertas_dispensados, dispensar_alerta,
@@ -24,7 +25,8 @@ __all__ = [
     "Assinatura", "Caixinha", "MovimentoCaixinha",
     "AjusteMes", "Ativo", "CLASSES_INVEST", "CotacaoCache", "INDEXADORES", "MetaClasse", "OperacaoInvest", "SerieIndicador", "TIPOS_OPERACAO", "TaxaTesouro", "AtivoDesejado", "Carteira", "MetaAtivoCarteira", "MetaClasseCarteira",
     "ProventoCache",
-    "Categoria", "Config", "Conta", "Fatura", "Favorito", "Importacao", "Lancamento", "PerfilCsv",
+    "Categoria", "Config", "Conta", "Fatura", "Favorito", "Importacao", "Lancamento", "MovimentoBanco", "PerfilCsv",
+    "SITUACOES_ABERTAS", "SITUACOES_MOVIMENTO",
     "Recorrencia", "RegraCategoria", "TIPOS_CONTA", "Tag",
     "HORIZONTES", "Meta", "Orcamento", "Provisao", "TIPOS_META",
     "alertas_dispensados", "dispensar_alerta", "get_config", "get_metas_503020", "lancamento_tag", "set_config",

@@ -1,0 +1,60 @@
+{# caixa de conciliação: movimentos do banco (Open Finance) que não casaram sozinhos com os lançamentos #}
+{% set bt = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-line bg-card text-sm font-medium hover:bg-page transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
+{% set bt_primario = "inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-primary text-white text-sm font-medium hover:opacity-90 transition-opacity duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
+<section id="conciliacao-banco" class="mb-6 space-y-4" aria-label="Conciliação com o banco">
+{% for grupo in conciliacao %}
+  {% set n_sem = grupo.itens|selectattr("mov.situacao", "equalto", "sem_lancamento")|list|length %}
+  {% set n_conf = grupo.itens|length - n_sem %}
+  <div class="rounded-[20px] border border-primary/30 bg-primary/5 p-4 text-sm">
+    <div class="flex flex-wrap items-center gap-3 mb-3">
+      <span class="size-11 rounded-full shrink-0 flex items-center justify-center bg-primary/15 text-primary"><i data-lucide="landmark" class="size-5"></i></span>
+      <div class="flex-1 min-w-64">
+        <p class="font-semibold">{{ grupo.conta.nome }}:
+          {% if n_sem %}{{ n_sem }} movimento{{ "s" if n_sem != 1 }} do banco sem lançamento{% endif %}{% if n_sem and n_conf %} · {% endif %}{% if n_conf %}{{ n_conf }} para confirmar{% endif %}
+        </p>
+        {% if grupo.saldo_banco is not none %}
+        <p class="text-ink-muted">Saldo no banco {{ grupo.saldo_banco|reais }}{% if grupo.saldo_banco_em %} ({{ grupo.saldo_banco_em|data_br }}){% endif %} · no app {{ grupo.saldo_app|reais }}</p>
+        {% endif %}
+      </div>
+    </div>
+    <ul class="divide-y divide-line bg-card rounded-xl border border-line">
+    {% for it in grupo.itens %}{% set m = it.mov %}
+      <li class="p-3 flex flex-col gap-2" data-movimento="{{ m.id }}">
+        <div class="flex flex-wrap items-baseline gap-x-3">
+          <span class="text-ink-muted tabular-nums">{{ m.data|data_br }}</span>
+          <span class="font-medium flex-1 min-w-48">{{ m.descricao }}</span>
+          <span class="tabular-nums font-semibold {{ 'text-income' if m.valor > 0 else 'text-expense' }}">{{ m.valor|reais }}</span>
+        </div>
+        {% if m.situacao == "confirmar" and it.sugestao %}
+        <div class="flex flex-wrap items-center gap-2">
+          <span>É <strong>{{ it.sugestao.descricao }}</strong> · {{ it.sugestao.data|data_br }} ({{ it.sugestao.valor|reais }})?</span>
+          <form hx-post="/lancamentos/banco/{{ m.id }}/confirmar" hx-swap="none">
+            <input type="hidden" name="lancamento_id" value="{{ it.sugestao.id }}">
+            <button class="{{ bt_primario }}"><i data-lucide="check" class="size-4"></i>Sim</button>
+          </form>
+          {% if it.candidatos|length > 1 %}
+          <form hx-post="/lancamentos/banco/{{ m.id }}/confirmar" hx-swap="none" class="flex items-center gap-2">
+            <label class="sr-only" for="outro-{{ m.id }}">Outro lançamento</label>
+            <select id="outro-{{ m.id }}" name="lancamento_id" class="h-9 rounded-lg border border-line bg-card px-2 max-w-72">
+              {% for c in it.candidatos if c.id != it.sugestao.id %}<option value="{{ c.id }}">{{ c.data|data_br }} · {{ c.descricao }} · {{ c.valor|reais }}</option>{% endfor %}
+            </select>
+            <button class="{{ bt }}"><i data-lucide="link" class="size-4"></i>É este</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endif %}
+        <div class="flex flex-wrap items-center gap-2">
+          <form hx-post="/lancamentos/banco/{{ m.id }}/lancar" hx-swap="none" class="flex flex-wrap items-center gap-2">
+            <div class="w-60">{{ seletor_categoria("categoria_id", it.categoria_id or "", tipo=it.tipo) }}</div>
+            <button class="{{ bt_primario if m.situacao == 'sem_lancamento' else bt }}"><i data-lucide="plus" class="size-4"></i>{{ "Lançar" if m.situacao == "sem_lancamento" else "Lançar como novo" }}</button>
+          </form>
+          <form hx-post="/lancamentos/banco/{{ m.id }}/ignorar" hx-swap="none">
+            <button class="{{ bt }}"><i data-lucide="eye-off" class="size-4"></i>Ignorar</button>
+          </form>
+        </div>
+      </li>
+    {% endfor %}
+    </ul>
+  </div>
+{% endfor %}
+</section>

@@ -59,3 +59,8 @@ class Lancamento(Base):
 
     tags: Mapped[list[Tag]] = relationship(secondary=lancamento_tag, lazy="selectin")
     caixinha: Mapped["Caixinha | None"] = relationship(lazy="selectin")  # noqa: F821
+
+    @property
+    def confirmado_openfinance(self) -> bool:
+        """O banco mandou este lançamento pelo Open Finance (importado ou conciliado com o movimento do banco)."""
+        return self.origem == "openfinance" and self.id_externo is not None

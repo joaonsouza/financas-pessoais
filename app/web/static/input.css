@@ -17,7 +17,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root, .tela-larga {  /* recalcula com a largura da tela */
     --c-page: #0B1120;
     --c-card: #151E32;
     --c-ink: #F1F5F9;
@@ -63,13 +63,18 @@ body { background: var(--c-page); color: var(--c-ink); line-height: 1.5; }
   }
 }
 
-/* Telas largas: o bloco central fica em 80rem (max-w-7xl) e é recentrado na janela (o conteúdo
+/* Largura do bloco central: 80rem; telas de cartões (contas, cartões) usam a classe tela-larga no body. */
+:root { --largura: 80rem; }
+.tela-larga { --largura: 92rem; }
+.bloco-central { max-width: var(--largura); }
+
+/* Telas largas: o bloco central fica em var(--largura) e é recentrado na janela (o conteúdo
    começa depois do menu de 15rem, então o centro dele fica 7,5rem à direita do centro da janela).
    Margem em vez de transform para não quebrar elementos fixed dentro do bloco.
    O painel lateral e as ações do topo vão para a borda direita, usando a folga que sobra. */
 @media (min-width: 64rem) {
-  :root {
-    --folga: max(0px, calc((100vw - 15rem - 80rem) / 2));
+  :root, .tela-larga {  /* recalcula com a largura da tela */
+    --folga: max(0px, calc((100vw - 15rem - var(--largura)) / 2));
     --recuo: max(0px, calc(var(--folga) - 7.5rem));
   }
   .bloco-central { margin-left: var(--recuo); margin-right: 0; }

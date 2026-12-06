@@ -6,7 +6,7 @@
         {{ m.avatar(x.nome, x.cor, "size-11", "text-sm") }}
         <div class="flex-1 min-w-0">
           <h2 class="font-semibold text-base truncate"><a href="/contas/{{ x.conta_id }}" class="hover:text-primary">{{ x.nome }}</a></h2>
-          <p class="text-xs text-ink-muted">{{ "Investimento" if x.tipo == "investimento" else "Conta corrente em dólar" if x.moeda == "USD" else "Conta corrente" }}{{ "" if x.entra_saldo_liquido else " · fora do saldo líquido" }}</p>
+          <p class="text-xs text-ink-muted flex flex-wrap items-center gap-x-2 gap-y-1"><span>{{ "Investimento" if x.tipo == "investimento" else "Conta corrente em dólar" if x.moeda == "USD" else "Conta corrente" }}{{ "" if x.entra_saldo_liquido else " · fora do saldo líquido" }}</span>{{ m.selo_openfinance(x.conta_id, openfinance, open_finance_ativo) }}</p>
         </div>
         <div class="relative" @click.outside="menu = false" @keydown.escape="menu = false">
           <button type="button" @click="menu = !menu" aria-haspopup="menu" :aria-expanded="menu" aria-label="Ações de {{ x.nome }}" class="size-11 rounded-xl flex items-center justify-center text-ink-muted hover:text-primary hover:bg-primary-soft cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"><i data-lucide="more-vertical" class="size-5"></i></button>

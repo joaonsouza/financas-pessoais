@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
+{% block corpo_classe %}tela-larga{% endblock %}
 {% block titulo %}Contas{% endblock %}
 {% block cabecalho %}Contas{% endblock %}
 {% block acoes_topo %}
@@ -23,10 +24,10 @@
 
 {% set botao = "inline-flex items-center gap-2 bg-primary text-white rounded-xl px-4 h-11 font-medium hover:bg-primary-strong transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30" %}
 {% set cor_valor = {1: "text-income", -1: "text-expense", 0: "text-ink-muted"} %}
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+<div class="grid grid-cols-1 lg:grid-cols-3 xl:grid-cols-4 gap-6">
   {# contas em cartões; o último cria uma conta nova #}
-  <div x-data="organizarLista('conta', '/contas/ordem')" @organizar.window="alternar($event)" class="lg:col-span-2 lg:col-start-1 lg:row-start-1 grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
-    {{ m.aviso_organizar("md:col-span-2") }}
+  <div x-data="organizarLista('conta', '/contas/ordem')" @organizar.window="alternar($event)" class="lg:col-span-2 xl:col-span-3 lg:col-start-1 lg:row-start-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 content-start">
+    {{ m.aviso_organizar("md:col-span-2 xl:col-span-3") }}
     {% for x in saldos if x.entra_saldo_liquido %}
     {% include "contas/_cartao_conta.html" %}
     {% endfor %}
@@ -53,10 +54,10 @@
   </div>
   {% set fora = saldos|rejectattr("entra_saldo_liquido")|list %}
   {% if fora %}
-  <section class="lg:col-span-2 lg:col-start-1" aria-labelledby="titulo-fora">
+  <section class="lg:col-span-2 xl:col-span-3 lg:col-start-1" aria-labelledby="titulo-fora">
     <h2 id="titulo-fora" class="font-semibold mb-1 flex items-center gap-2"><i data-lucide="eye-off" class="size-4 text-ink-muted"></i>Fora do saldo líquido</h2>
     <p class="text-sm text-ink-muted mb-3">Investimentos e caixinhas que você não conta como dinheiro disponível. Somam {{ fora_atual|reais }}.</p>
-    <div x-data="organizarLista('conta', '/contas/ordem')" @organizar.window="alternar($event)" class="grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
+    <div x-data="organizarLista('conta', '/contas/ordem')" @organizar.window="alternar($event)" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 content-start">
     {% for x in fora %}
     {% include "contas/_cartao_conta.html" %}
     {% endfor %}
@@ -66,7 +67,7 @@
 
   {% if conciliacao %}
   {% set pendentes = conciliacao|selectattr("diferenca")|list %}
-  <section id="conciliar" class="lg:col-span-2 lg:col-start-1 scroll-mt-6" aria-labelledby="titulo-conciliar">
+  <section id="conciliar" class="lg:col-span-2 xl:col-span-3 lg:col-start-1 scroll-mt-6" aria-labelledby="titulo-conciliar">
     <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
       <h2 id="titulo-conciliar" class="font-semibold flex items-center gap-2"><i data-lucide="scale" class="size-4 text-ink-muted"></i>Conciliar investimentos</h2>
       {% if pendentes %}
@@ -117,7 +118,7 @@
   {% endif %}
 
   {% if ver_arquivadas %}
-  <section id="arquivadas" class="lg:col-span-2 lg:col-start-1" aria-labelledby="titulo-arquivadas">
+  <section id="arquivadas" class="lg:col-span-2 xl:col-span-3 lg:col-start-1" aria-labelledby="titulo-arquivadas">
     <h2 id="titulo-arquivadas" class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="archive" class="size-4 text-ink-muted"></i>Contas arquivadas</h2>
     <ul class="{{ cartao_css }} divide-y divide-line text-sm">
       {% for c in arquivadas %}
@@ -162,7 +163,7 @@
   {% endset %}
   {% set _ = paineis.update({"total": html}) %}
   {% set rotulos_painel = {"liquido": "Saldo líquido atual", "dia": "Previsto hoje", "mes": "Previsto fim do mês", "total": "Total em todas as contas"} %}
-  <aside x-data="organizarLista('painel', '/contas/painel/ordem')" @organizar.window="alternar($event)" class="painel-lateral order-first lg:order-none lg:col-start-3 lg:row-start-1 lg:row-span-2 space-y-4">
+  <aside x-data="organizarLista('painel', '/contas/painel/ordem')" @organizar.window="alternar($event)" class="painel-lateral order-first lg:order-none lg:col-start-3 xl:col-start-4 lg:row-start-1 lg:row-span-2 space-y-4">
     {% for id in ordem_painel %}
     <div data-painel="{{ id }}" class="relative" :draggable="organizando" @dragstart="iniciar($event)" @dragover="sobre($event)" @drop.prevent @dragend="soltar()">
       {{ paineis[id] }}

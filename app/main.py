@@ -152,9 +152,10 @@ def sincronizar_openfinance_em_segundo_plano(fabrica, agora: datetime, hoje: dat
                 return None
             res = sincronizar_automatico(s, cl, agora, hoje)
             s.commit()
-            if res["novas"] or res["conciliadas"] or res["pendencias"]:
-                log.info("Open Finance (auto): %d novas, %d conciliadas, %d pendencias",
-                         res["novas"], res["conciliadas"], len(res["pendencias"]))
+            cc = res.get("conta_corrente") or {}
+            if res["novas"] or res["conciliadas"] or res["pendencias"] or any(cc.values()):
+                log.info("Open Finance (auto): %d novas, %d conciliadas, %d pendencias; conta corrente: %s",
+                         res["novas"], res["conciliadas"], len(res["pendencias"]), cc)
             return res
     except OpenFinanceErro as exc:
         log.warning("Open Finance em segundo plano falhou: %s", exc)

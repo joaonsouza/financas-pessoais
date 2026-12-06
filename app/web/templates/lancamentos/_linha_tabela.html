@@ -29,6 +29,7 @@
       {% if l.caixinha %}<a href="/contas/{{ l.caixinha.conta_id }}" class="shrink-0 inline-flex items-center gap-1 rounded-full bg-page px-2 leading-5 text-xs text-ink-muted hover:text-primary" title="Caixinha {{ l.caixinha.nome }}"><i data-lucide="piggy-bank" class="size-3"></i>{{ l.caixinha.nome }}</a>{% endif %}
       {% if l.meta_id %}<a href="/planejamento/metas/{{ l.meta_id }}" class="shrink-0 text-primary hover:text-primary-strong" title="Ligado a um objetivo" aria-label="Ver objetivo"><i data-lucide="target" class="size-4"></i></a>{% endif %}
       {% if l.ignorar %}<i data-lucide="eye-off" class="size-4 shrink-0 text-ink-muted" title="Ignorada: não entra em saldos nem totais" aria-label="Ignorada"></i>{% endif %}
+      {% if l.confirmado_openfinance %}<i data-lucide="badge-check" class="size-4 shrink-0 text-income" title="Confirmado pelo Open Finance" aria-label="Confirmado pelo Open Finance"></i>{% endif %}
     </div>
   </td>
   <td class="px-2 py-1.5">

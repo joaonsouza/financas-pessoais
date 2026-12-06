@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dinheiro import avaliar_valor
 from app.core.periodo import INTERVALOS_MESES, competencia_de, nome_competencia, somar_meses
-from app.models import Caixinha, Categoria, Conta, Fatura, Lancamento, Meta
+from app.models import Caixinha, Categoria, Conta, Fatura, Lancamento, Meta, MovimentoBanco
 from app.services.assinaturas import resumo_assinaturas
 from app.services.caixinhas import marcar_caixinha
 from app.services.consulta_lancamentos import (
@@ -34,6 +34,8 @@ from app.services.lancamentos import (
     efetivar_lote,
     excluir_lote,
 )
+from app.services.openfinance.conciliacao_banco import confirmar_movimento, ignorar_movimento, lancar_movimento
+from app.services.openfinance.contas_correntes import caixa_conciliacao
 from app.services.recorrencia import custo_mensal_recorrencias
 from app.services.saldos import saldo_liquido, saldos_contas
 from app.services.series import ESCOPOS, excluir_serie, propagar_edicao, retrato, tipo_serie
@@ -236,6 +238,7 @@ def listar(request: Request, mes: str = Depends(mes_selecionado), s: Session = D
         "ordem": ordem, "direcao": dir,
         # celular: lista por dia; PC: tabela na ordem escolhida
         "hoje": hoje, "vencidos": resumo_vencidos(s, hoje),
+        "conciliacao": caixa_conciliacao(s),
         "grupos_pendentes": grupos_pendentes, "grupos_efetivados": grupos_efetivados,
         "total_pendentes": len(pendentes), "total_efetivados": paginacao["total"],
         "linhas_pendentes": pendentes, "linhas_efetivadas": linhas_efetivadas,
@@ -513,6 +516,48 @@ def _modal_converter(request: Request, s: Session, lanc: Lancamento, erro: str |
     return render(request, "lancamentos/_converter.html", {
         "l": lanc, "conta": s.get(Conta, lanc.conta_id), "contas": contas, "erro": erro,
     }, status_code=status_code)
+
+
+# ---------- caixa de conciliação com o banco (Open Finance da conta corrente) ----------
+
+def _movimento(s: Session, mov_id: int) -> MovimentoBanco:
+    mov = s.get(MovimentoBanco, mov_id)
+    if mov is None:
+        raise HTTPException(404)
+    return mov
+
+
+def _acao_banco(s: Session, acao) -> Response:
+    try:
+        acao()
+    except ValueError as exc:
+        s.rollback()
+        return Response(str(exc), status_code=400)
+    s.commit()
+    return Response(status_code=204, headers={"HX-Refresh": "true"})
+
+
+@router.post("/banco/{mov_id:int}/lancar")
+async def lancar_do_banco(mov_id: int, request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    mov = _movimento(s, mov_id)
+    return _acao_banco(s, lambda: lancar_movimento(s, mov, _int_ou_none(form.get("categoria_id"))))
+
+
+@router.post("/banco/{mov_id:int}/confirmar")
+async def confirmar_do_banco(mov_id: int, request: Request, s: Session = Depends(get_session)):
+    form = await request.form()
+    mov = _movimento(s, mov_id)
+    alvo = _int_ou_none(form.get("lancamento_id"))
+    if alvo is None:
+        return Response("escolha o lançamento", status_code=400)
+    return _acao_banco(s, lambda: confirmar_movimento(s, mov, alvo))
+
+
+@router.post("/banco/{mov_id:int}/ignorar")
+def ignorar_do_banco(mov_id: int, s: Session = Depends(get_session)):
+    mov = _movimento(s, mov_id)
+    return _acao_banco(s, lambda: ignorar_movimento(s, mov))
 
 
 @router.get("/{lanc_id}/converter", response_class=HTMLResponse)

@@ -27,7 +27,7 @@
   <script src="/static/organizar.js"></script>
   {% block head %}{% endblock %}
 </head>
-<body class="bg-page text-ink min-h-screen font-sans" x-data="{ menu: false }" @keydown.escape.window="menu = false">
+<body class="bg-page text-ink min-h-screen font-sans {% block corpo_classe %}{% endblock %}" x-data="{ menu: false }" @keydown.escape.window="menu = false">
   {% if modo_demo() %}
   {# cópia de demonstração (iniciar_demo.bat): ninguém confunde com o app de verdade #}
   <div role="status" class="fixed top-2 left-1/2 -translate-x-1/2 z-[70] rounded-full bg-warning text-white px-4 py-1 text-xs font-semibold uppercase tracking-wide shadow-lg pointer-events-none">Demonstração · dados fictícios</div>
@@ -69,7 +69,7 @@
   </aside>
 
   <div class="lg:pl-60 min-w-0">
-    <header class="bloco-central max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-2 flex flex-wrap items-center justify-between gap-3">
+    <header class="bloco-central mx-auto px-4 sm:px-8 pt-6 pb-2 flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-semibold">{% block cabecalho %}{% endblock %}</h1>
       <div class="painel-lateral flex flex-wrap items-center gap-2">
       {% block acoes_topo %}{% endblock %}
@@ -88,7 +88,7 @@
       {% endif %}
       </div>
     </header>
-    <main class="bloco-central max-w-7xl mx-auto px-4 sm:px-8 py-6 pb-28">
+    <main class="bloco-central mx-auto px-4 sm:px-8 py-6 pb-28">
       {% block conteudo %}{% endblock %}
     </main>
   </div>
