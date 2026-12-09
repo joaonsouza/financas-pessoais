@@ -40,7 +40,7 @@ def test_lote_filtro_recorrencias_e_planejamento_usam_o_seletor(client, db):
     assert 'data-seletor-categoria="categoria_id"' in texto and "Não alterar" in texto
     texto = client.get("/lancamentos?mes=2026-10&categoria=sem").text
     assert 'name="categoria" value="sem"' in texto
-    texto = client.get("/lancamentos/recorrencias").text
+    texto = client.get("/lancamentos/fixos").text
     assert 'data-seletor-categoria="categoria_id"' in texto and '<select name="categoria_id"' not in texto
     texto = client.get("/planejamento?mes=2026-10").text
     assert 'id="form-limite"' in texto and texto.count('data-seletor-categoria="categoria_id"') >= 2  # limite e meta

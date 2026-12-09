@@ -242,7 +242,7 @@
   {% endset %}
   {% set painel_assinaturas %}
     {% set n, valor = assinaturas %}
-    {{ m.card_atalho("/lancamentos/assinaturas", "badge-check", "Assinaturas", (valor|reais) ~ "/mês",
+    {{ m.card_atalho("/lancamentos/fixos", "badge-check", "Assinaturas", (valor|reais) ~ "/mês",
                      n ~ (" ativa" if n == 1 else " ativas") ~ " nos cartões") }}
   {% endset %}
   {% set paineis = {"melhor": painel_melhor, "limite": painel_limite, "vip": painel_vip, "faturas": painel_faturas,

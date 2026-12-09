@@ -15,7 +15,7 @@ def _recorrencia(db, **kw):
 
 def test_subpagina_lista_as_recorrencias(client, db):
     _recorrencia(db)
-    r = client.get("/lancamentos/recorrencias")
+    r = client.get("/lancamentos/fixos")
     assert r.status_code == 200
     assert "Spotify" in r.text
 
@@ -24,7 +24,7 @@ def test_aba_antiga_redireciona(client, db):
     nova_conta(db)
     db.commit()
     r = client.get("/configuracoes?aba=recorrencias", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/lancamentos/recorrencias"
+    assert r.status_code == 303 and r.headers["location"] == "/lancamentos/fixos"
 
 
 def test_configuracoes_nao_tem_mais_a_aba(client, db):
@@ -36,7 +36,7 @@ def test_configuracoes_nao_tem_mais_a_aba(client, db):
 def test_lancamentos_tem_link_para_a_subpagina(client, db):
     nova_conta(db)
     db.commit()
-    assert 'href="/lancamentos/recorrencias"' in client.get("/lancamentos").text
+    assert 'href="/lancamentos/fixos"' in client.get("/lancamentos").text
 
 
 def test_criar_pelo_endereco_novo(client, db):
@@ -45,7 +45,7 @@ def test_criar_pelo_endereco_novo(client, db):
     r = client.post("/lancamentos/recorrencias", data={
         "descricao": "Aluguel", "tipo": "despesa", "conta_id": str(conta.id), "valor": "1.200,00",
         "dia": "10", "inicio": "2026-10"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/lancamentos/recorrencias"
+    assert r.status_code == 303 and r.headers["location"] == "/lancamentos/fixos"
     rec = db.scalars(select(Recorrencia)).one()
     assert rec.valor == 120000
     assert db.scalar(select(func.count(Lancamento.id)).where(Lancamento.recorrencia_id == rec.id)) > 0
@@ -83,7 +83,7 @@ def test_recorrencias_sem_conceito_de_assinatura(client, db):
     conta = nova_conta(db)
     db.add(Recorrencia(descricao="Aluguel", tipo="despesa", conta_id=conta.id, valor=120000, dia=5, inicio="2026-10"))
     db.commit()
-    html = client.get("/lancamentos/recorrencias").text
+    html = client.get("/lancamentos/fixos").text
     assert "Aluguel" in html
     assert 'name="eh_assinatura"' not in html and "Custo anual das assinaturas" not in html
     assert "Nenhuma assinatura cadastrada." not in html
@@ -98,14 +98,25 @@ def test_eh_assinatura_do_formulario_e_ignorado(client, db):
     assert db.scalars(select(Recorrencia)).one().eh_assinatura is False
 
 
-def test_subpagina_agrupa_por_frequencia(client, db):
-    conta, _ = _recorrencia(db)
-    db.add(Recorrencia(descricao="IPVA", tipo="despesa", conta_id=conta.id, valor=90000, dia=10, inicio="2026-01",
-                       intervalo_meses=12))
-    db.add(Recorrencia(descricao="Antiga", tipo="despesa", conta_id=conta.id, valor=100, dia=1, inicio="2026-01",
-                       ativa=False))
+def test_pagina_antiga_leva_para_fixos(client, db):
+    nova_conta(db)
     db.commit()
-    html = client.get("/lancamentos/recorrencias").text
-    assert html.index("Mensais") < html.index("Spotify") < html.index("Anuais") < html.index("IPVA")
-    assert html.index("IPVA") < html.index("Encerradas") < html.index("Antiga")
-    assert "Semanais" not in html  # grupo vazio não aparece
+    r = client.get("/lancamentos/recorrencias", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/lancamentos/fixos"
+
+
+def test_fixos_separa_custo_entradas_e_encerradas(client, db):
+    conta, _ = _recorrencia(db)
+    db.add_all([
+        Recorrencia(descricao="IPVA", tipo="despesa", conta_id=conta.id, valor=90000, dia=10, inicio="2026-01",
+                    intervalo_meses=12),
+        Recorrencia(descricao="Salário", tipo="receita", conta_id=conta.id, valor=500000, dia=5, inicio="2026-01"),
+        Recorrencia(descricao="Antiga", tipo="despesa", conta_id=conta.id, valor=100, dia=1, inicio="2026-01",
+                    ativa=False),
+    ])
+    db.commit()
+    html = client.get("/lancamentos/fixos").text
+    ordem = ["Na conta", "Spotify", "IPVA", "Entradas fixas", "Salário", "Encerradas", "Antiga"]
+    assert [html.index(t) for t in ordem] == sorted(html.index(t) for t in ordem)
+    assert "No cartão de crédito</h2>" not in html  # sem custo no cartão, o bloco não aparece
+    assert "R$ 75,00" in html  # IPVA anual por mês

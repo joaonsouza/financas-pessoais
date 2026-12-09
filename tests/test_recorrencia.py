@@ -235,27 +235,3 @@ def test_encerrar_antes_de_semanal(session):
     encerrar_antes_de(rec, "2026-10-08")
     assert not rec.ativa
 
-
-def test_agrupar_recorrencias_por_frequencia_e_encerradas_no_fim():
-    from datetime import date
-
-    from app.models import Recorrencia
-    from app.services.recorrencia import agrupar_recorrencias
-
-    def rec(desc, **kw):
-        base = dict(descricao=desc, tipo="despesa", conta_id=1, valor=100, dia=1, inicio="2026-01",
-                    intervalo_meses=1, frequencia="mensal", ativa=True)
-        return Recorrencia(**{**base, **kw})
-
-    recs = [rec("IPVA", intervalo_meses=12, dia=10), rec("Aluguel", dia=10), rec("Luz", dia=5),
-            rec("Feira", frequencia="semanal"), rec("Seguro", intervalo_meses=6), rec("Velha", ativa=False),
-            rec("Terminou", fim="2026-11"), rec("Curso", frequencia="semanal", fim_data=date(2026, 12, 1)),
-            rec("Segue", fim="2026-12")]
-    grupos = agrupar_recorrencias(recs, date(2026, 12, 9))
-    assert [(titulo, [r.descricao for r in itens]) for titulo, itens in grupos] == [
-        ("Semanais", ["Feira"]),
-        ("Mensais", ["Segue", "Luz", "Aluguel"]),
-        ("A cada alguns meses", ["Seguro"]),
-        ("Anuais", ["IPVA"]),
-        ("Encerradas", ["Curso", "Terminou", "Velha"]),
-    ]

@@ -43,5 +43,5 @@ def test_mesma_semente_mesmos_dados(tmp_path):
 def test_telas_principais_abrem(demo_app):
     with TestClient(demo_app, base_url="http://127.0.0.1") as client:
         for url in ("/", "/contas", "/cartoes", "/lancamentos", "/investimentos", "/objetivos", "/planejamento", "/desempenho",
-                    "/cartoes/parcelas", "/lancamentos/assinaturas"):
+                    "/cartoes/parcelas", "/lancamentos/fixos"):
             assert client.get(url).status_code == 200, url

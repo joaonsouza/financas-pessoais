@@ -207,7 +207,7 @@ def resumo_regra(rec: Recorrencia) -> str:
     return base
 
 
-GRUPOS_RECORRENCIA = ("Semanais", "Mensais", "A cada alguns meses", "Anuais", "Encerradas")
+GRUPOS_RECORRENCIA = ("Semanais", "Mensais", "A cada alguns meses", "Anuais")
 
 
 def encerrada(rec: Recorrencia, hoje: date) -> bool:
@@ -216,9 +216,7 @@ def encerrada(rec: Recorrencia, hoje: date) -> bool:
             or (rec.fim_data is not None and rec.fim_data < hoje))
 
 
-def _grupo(rec: Recorrencia, hoje: date) -> str:
-    if encerrada(rec, hoje):
-        return "Encerradas"
+def grupo_frequencia(rec: Recorrencia) -> str:
     if rec.frequencia == "semanal":
         return "Semanais"
     if rec.intervalo_meses == 1:
@@ -226,25 +224,15 @@ def _grupo(rec: Recorrencia, hoje: date) -> str:
     return "Anuais" if rec.intervalo_meses % 12 == 0 else "A cada alguns meses"
 
 
-def agrupar_recorrencias(recs: list[Recorrencia], hoje: date) -> list[tuple[str, list[Recorrencia]]]:
-    """Para a tela: por frequência, na ordem do dia no mês; as encerradas por último. Grupo vazio não entra."""
-    por_grupo: dict[str, list[Recorrencia]] = {g: [] for g in GRUPOS_RECORRENCIA}
-    for rec in recs:
-        por_grupo[_grupo(rec, hoje)].append(rec)
-    for titulo, itens in por_grupo.items():
-        itens.sort(key=lambda r: (r.descricao.casefold(),) if titulo in ("Semanais", "Encerradas")
-                   else (r.dia, r.descricao.casefold()))
-    return [(g, itens) for g, itens in por_grupo.items() if itens]
+def valor_mensal(rec: Recorrencia) -> int:
+    """Centavos por mês: a semanal vezes 52/12 semanas (e os dias marcados), a de N meses dividida por N."""
+    if rec.frequencia == "semanal":
+        dias = len(rec.dias_semana.split(",")) if rec.dias_semana else 1
+        return rec.valor * dias * 52 // (12 * rec.intervalo_semanas)
+    return rec.valor // rec.intervalo_meses
 
 
 def custo_mensal_recorrencias(s: Session) -> tuple[int, int]:
     """(quantidade, centavos por mês) das recorrências de despesa ativas; o mês tem 52/12 semanas."""
     ativas = list(s.scalars(select(Recorrencia).where(Recorrencia.ativa, Recorrencia.tipo == "despesa")))
-    total = 0
-    for r in ativas:
-        if r.frequencia == "semanal":
-            dias = len(r.dias_semana.split(",")) if r.dias_semana else 1
-            total += r.valor * dias * 52 // (12 * r.intervalo_semanas)
-        else:
-            total += r.valor // r.intervalo_meses
-    return len(ativas), total
+    return len(ativas), sum(valor_mensal(r) for r in ativas)

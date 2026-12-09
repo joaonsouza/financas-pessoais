@@ -219,7 +219,7 @@ def gerar_insights(s: Session, competencia: str, hoje: date, previsao=None) -> l
             titulo="Comprometimento com assinaturas",
             texto=texto_ass + ".",
             valor=mensal_ass,
-            acao_url="/lancamentos/assinaturas",
+            acao_url="/lancamentos/fixos",
             peso=mensal_ass,
         ))
 
