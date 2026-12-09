@@ -33,6 +33,8 @@ from app.services.faturas import (
     reordenar_cartoes,
     resumo_cartao,
     status_exibicao,
+    cobrado_fatura,
+    previsto_fatura,
     total_fatura,
     total_pago,
 )
@@ -279,6 +281,7 @@ def _tela_fatura(request: Request, s: Session, cartao: Conta, competencia: str, 
         "link_proxima": _link_fatura(somar_meses(competencia, 1), ordem, direcao),
         "pagamentos": pagamentos_da_fatura(s, fatura) if fatura else [],
         "total": total, "pago": pago, "restante": max(total - pago, 0),
+        "cobrado": cobrado_fatura(s, fatura) if fatura else 0, "previsto": previsto_fatura(s, fatura) if fatura else 0,
         # total da fatura aberta digitado do app do banco; o que falta lançar aparece como "a detalhar"
         "detalhar": a_detalhar(s, fatura) if fatura else 0,
         "total_parcial": fatura.total_parcial if fatura else None,

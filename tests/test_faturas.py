@@ -126,3 +126,29 @@ def test_compra_antes_do_fechamento_real_atrasado_fica_na_fatura_gravada(session
     outubro.data_fechamento = date(2026, 10, 27)
     assert fatura_da_compra(session, cartao, date(2026, 10, 26)).competencia == "2026-10"
     assert fatura_da_compra(session, cartao, date(2026, 10, 28)).competencia == "2026-11"
+
+
+def test_cobrado_separa_o_previsto_da_fatura(session):
+    """O banco mostra só o que já foi cobrado; recorrência e parcela futura ainda pendentes são previsão."""
+    from app.services.faturas import cobrado_fatura, previsto_fatura
+    _, cartao, fatura = _fatura_com_compras(session)
+    novo_lancamento(session, cartao, date(2026, 10, 3), -19522, fatura_id=fatura.id, status="pendente")
+    assert total_fatura(session, fatura) == 50000 + 19522
+    assert cobrado_fatura(session, fatura) == 50000
+    assert previsto_fatura(session, fatura) == 19522
+
+
+def test_cobrado_respeita_o_total_digitado_do_banco(session):
+    from app.services.faturas import cobrado_fatura
+    _, cartao, fatura = _fatura_com_compras(session)
+    novo_lancamento(session, cartao, date(2026, 10, 3), -19522, fatura_id=fatura.id, status="pendente")
+    fatura.total_parcial = 60000
+    assert cobrado_fatura(session, fatura) == 60000
+
+
+def test_resumo_do_cartao_mostra_cobrado_e_previsto(session):
+    from app.services.faturas import resumo_cartao
+    _, cartao, fatura = _fatura_com_compras(session)
+    novo_lancamento(session, cartao, date(2026, 10, 3), -19522, fatura_id=fatura.id, status="pendente")
+    r = resumo_cartao(session, cartao, date(2026, 10, 2))
+    assert (r["cobrado"], r["previsto"], r["total"]) == (50000, 19522, 69522)

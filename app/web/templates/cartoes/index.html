@@ -77,7 +77,7 @@
         <div x-show="aba === 'abertas'" class="px-5 pt-4 text-sm flex items-start justify-between gap-3">
           <div>
             <div class="text-ink-muted">Fatura aberta · valor parcial</div>
-            <div class="text-xl font-semibold tabular-nums text-expense">{{ r.total|reais }}</div>
+            <div class="text-xl font-semibold tabular-nums text-expense">{{ r.cobrado|reais }}</div>{% if r.previsto %}<div class="text-xs text-ink-muted tabular-nums">+ {{ r.previsto|reais }} previsto</div>{% endif %}
             <div class="text-xs text-ink-muted">Fecha em {{ r.fechamento|data_extenso }}</div>
           </div>
           <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold {{ selo[r.status_chave] }}">{{ r.status }}</span>
@@ -86,7 +86,7 @@
         <div x-show="aba === 'fechadas'" x-cloak class="px-5 pt-4 text-sm flex items-start justify-between gap-3">
           <a href="/cartoes/{{ r.cartao.id }}?fatura={{ r.fechada.competencia }}" class="cursor-pointer hover:opacity-80">
             <div class="text-ink-muted">Última fatura fechada</div>
-            <div class="text-xl font-semibold tabular-nums {{ 'text-income' if r.fechada.status_chave == 'paga' else 'text-expense' }}">{{ r.fechada.total|reais }}</div>
+            <div class="text-xl font-semibold tabular-nums {{ 'text-income' if r.fechada.status_chave == 'paga' else 'text-expense' }}">{{ r.fechada.cobrado|reais }}</div>{% if r.fechada.previsto %}<div class="text-xs text-ink-muted tabular-nums">+ {{ r.fechada.previsto|reais }} previsto</div>{% endif %}
             <div class="text-xs text-ink-muted">{{ "Venceu" if r.fechada.vencimento < hoje else "Vence" }} em {{ r.fechada.vencimento|data_extenso }}</div>
           </a>
           <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold {{ selo[r.fechada.status_chave] }}">{{ r.fechada.status }}</span>
@@ -96,7 +96,7 @@
         <div x-show="aba === 'mes'" x-cloak class="px-5 pt-4 text-sm flex items-start justify-between gap-3">
           <a href="/cartoes/{{ r.cartao.id }}?fatura={{ f.competencia }}" class="cursor-pointer hover:opacity-80">
             <div class="text-ink-muted">Fatura {{ f.vencimento|mes_de }}</div>
-            <div class="text-xl font-semibold tabular-nums {{ 'text-income' if f.status_chave == 'paga' else 'text-expense' }}">{{ f.total|reais }}</div>
+            <div class="text-xl font-semibold tabular-nums {{ 'text-income' if f.status_chave == 'paga' else 'text-expense' }}">{{ f.cobrado|reais }}</div>{% if f.previsto %}<div class="text-xs text-ink-muted tabular-nums">+ {{ f.previsto|reais }} previsto</div>{% endif %}
             <div class="text-xs text-ink-muted">{% if f.status_chave == "aberta" %}Fecha em {{ f.fechamento|data_extenso }}{% else %}{{ "Venceu" if f.vencimento < hoje else "Vence" }} em {{ f.vencimento|data_extenso }}{% endif %}</div>
           </a>
           <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold {{ selo[f.status_chave] }}">{{ f.status }}</span>
@@ -219,8 +219,8 @@
   {% set painel_faturas %}
     <div class="{{ cartao_css }} p-5 flex items-center gap-3">
       <span class="size-11 rounded-full shrink-0 flex items-center justify-center bg-expense/15 text-expense"><i data-lucide="receipt" class="size-5"></i></span>
-      <div x-show="aba !== 'mes'"><div class="text-sm text-ink-muted">Valor total das faturas abertas</div><div class="text-2xl font-semibold tabular-nums text-expense">{{ resumos|sum(attribute="total")|reais }}</div></div>
-      <div x-show="aba === 'mes'" x-cloak><div class="text-sm text-ink-muted">Faturas de {{ mes_faturas|nome_mes }}</div><div class="text-2xl font-semibold tabular-nums text-expense">{{ faturas_mes|sum(attribute="total")|reais }}</div></div>
+      <div x-show="aba !== 'mes'"><div class="text-sm text-ink-muted">Valor total das faturas abertas</div><div class="text-2xl font-semibold tabular-nums text-expense">{{ resumos|sum(attribute="cobrado")|reais }}</div></div>
+      <div x-show="aba === 'mes'" x-cloak><div class="text-sm text-ink-muted">Faturas de {{ mes_faturas|nome_mes }}</div><div class="text-2xl font-semibold tabular-nums text-expense">{{ faturas_mes|sum(attribute="cobrado")|reais }}</div></div>
     </div>
   {% endset %}
   {% set painel_parcelas %}
