@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.dinheiro import parse_reais
 from app.core.periodo import INTERVALOS_MESES, competencia_de, validar_competencia, validar_intervalo
 from app.models import Categoria, Conta, Recorrencia
-from app.services.recorrencia import editar_recorrencia, encerrar_recorrencia, gerar_pendentes
+from app.services.recorrencia import agrupar_recorrencias, editar_recorrencia, encerrar_recorrencia, gerar_pendentes
 from app.web.deps import get_hoje, get_session
 from app.web.templating import render
 
@@ -28,7 +28,7 @@ def _tela_recorrencias(request: Request, s: Session, hoje: date, erro: str | Non
     return render(request, "lancamentos/recorrencias.html", {
         "hoje": hoje, "erro": erro, "competencia_atual": competencia_de(hoje),
         "intervalos": INTERVALOS_MESES,
-        "recorrencias": list(s.scalars(select(Recorrencia).order_by(Recorrencia.ativa.desc(), Recorrencia.descricao))),
+        "grupos": agrupar_recorrencias(list(s.scalars(select(Recorrencia))), hoje),
         "contas": list(s.scalars(select(Conta).where(Conta.ativa).order_by(Conta.nome))),
         "contas_por_id": {c.id: c for c in s.scalars(select(Conta))},
         "categorias_despesa": [c for c in categorias if c.tipo == "despesa"],

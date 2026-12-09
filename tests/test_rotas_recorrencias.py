@@ -96,3 +96,16 @@ def test_eh_assinatura_do_formulario_e_ignorado(client, db):
         "descricao": "Aluguel", "tipo": "despesa", "conta_id": str(conta.id), "valor": "1.200,00",
         "dia": "10", "inicio": "2026-10", "eh_assinatura": "on"})
     assert db.scalars(select(Recorrencia)).one().eh_assinatura is False
+
+
+def test_subpagina_agrupa_por_frequencia(client, db):
+    conta, _ = _recorrencia(db)
+    db.add(Recorrencia(descricao="IPVA", tipo="despesa", conta_id=conta.id, valor=90000, dia=10, inicio="2026-01",
+                       intervalo_meses=12))
+    db.add(Recorrencia(descricao="Antiga", tipo="despesa", conta_id=conta.id, valor=100, dia=1, inicio="2026-01",
+                       ativa=False))
+    db.commit()
+    html = client.get("/lancamentos/recorrencias").text
+    assert html.index("Mensais") < html.index("Spotify") < html.index("Anuais") < html.index("IPVA")
+    assert html.index("IPVA") < html.index("Encerradas") < html.index("Antiga")
+    assert "Semanais" not in html  # grupo vazio não aparece

@@ -207,6 +207,36 @@ def resumo_regra(rec: Recorrencia) -> str:
     return base
 
 
+GRUPOS_RECORRENCIA = ("Semanais", "Mensais", "A cada alguns meses", "Anuais", "Encerradas")
+
+
+def encerrada(rec: Recorrencia, hoje: date) -> bool:
+    """Não gera mais nada: inativa, ou com o fim (mês ou data) já para trás."""
+    return (not rec.ativa or (rec.fim is not None and rec.fim < competencia_de(hoje))
+            or (rec.fim_data is not None and rec.fim_data < hoje))
+
+
+def _grupo(rec: Recorrencia, hoje: date) -> str:
+    if encerrada(rec, hoje):
+        return "Encerradas"
+    if rec.frequencia == "semanal":
+        return "Semanais"
+    if rec.intervalo_meses == 1:
+        return "Mensais"
+    return "Anuais" if rec.intervalo_meses % 12 == 0 else "A cada alguns meses"
+
+
+def agrupar_recorrencias(recs: list[Recorrencia], hoje: date) -> list[tuple[str, list[Recorrencia]]]:
+    """Para a tela: por frequência, na ordem do dia no mês; as encerradas por último. Grupo vazio não entra."""
+    por_grupo: dict[str, list[Recorrencia]] = {g: [] for g in GRUPOS_RECORRENCIA}
+    for rec in recs:
+        por_grupo[_grupo(rec, hoje)].append(rec)
+    for titulo, itens in por_grupo.items():
+        itens.sort(key=lambda r: (r.descricao.casefold(),) if titulo in ("Semanais", "Encerradas")
+                   else (r.dia, r.descricao.casefold()))
+    return [(g, itens) for g, itens in por_grupo.items() if itens]
+
+
 def custo_mensal_recorrencias(s: Session) -> tuple[int, int]:
     """(quantidade, centavos por mês) das recorrências de despesa ativas; o mês tem 52/12 semanas."""
     ativas = list(s.scalars(select(Recorrencia).where(Recorrencia.ativa, Recorrencia.tipo == "despesa")))
