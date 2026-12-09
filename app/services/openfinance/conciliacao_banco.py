@@ -3,6 +3,7 @@
 O que já foi lançado (à mão ou por recorrência) casa sozinho por valor exato e data próxima, sem olhar o nome: o
 banco escreve "Pix enviado Fulano" onde o app tem "Condomínio". O que não casa fica guardado em `movimento_banco`
 para a caixa de Lançamentos perguntar: confirmar a sugestão, lançar como novo (IOF, juros, tarifa) ou ignorar.
+Pix entre contas próprias que o banco marca como tal, sem lançamento nas duas pontas, vira transferência sozinho.
 """
 from collections import defaultdict
 from datetime import date
@@ -17,6 +18,8 @@ from app.models import SITUACOES_ABERTAS, Conta, Lancamento, MovimentoBanco
 DIAS_CANDIDATO = 5
 TOLERANCIA_PARECIDO_PCT = 5
 DIAS_PAR_PIX_CARTAO = 1
+DIAS_PAR_TRANSFERENCIA = 2
+_MESMA_PESSOA = "Same person transfer"  # categoria do Pluggy para Pix entre contas do mesmo titular
 _PIX_COM_CARTAO = "PIX ENVIADO COM CARTAO"
 _CREDITO_LIBERADO = "CREDITO LIBERADO"
 
@@ -99,6 +102,7 @@ def conciliar_movimentos(s: Session, conta: Conta, transacoes: list[TransacaoBru
     novos = [t for t in transacoes if t.id_externo and t.id_externo not in vistos and t.data >= desde]
     novos.sort(key=lambda t: (t.data, t.id_externo))
     contagem = {"conciliados": 0, "confirmar": 0, "sem_lancamento": 0, "ignorados": 0}
+    criados: list[MovimentoBanco] = []
     pares = _pares_pix_cartao(novos)
     usados: set[int] = set()
     candidatos = _candidatos(s, conta.id, set())
@@ -122,6 +126,7 @@ def conciliar_movimentos(s: Session, conta: Conta, transacoes: list[TransacaoBru
                              descricao=(t.descricao_original or t.descricao)[:300], situacao="sem_lancamento",
                              dica_categoria=(t.dica_categoria or None) and t.dica_categoria[:80])
         s.add(mov)
+        criados.append(mov)
         if t.id_externo in carimbados:
             mov.situacao, mov.lancamento_id = "conciliado", carimbados[t.id_externo]
             continue
@@ -131,7 +136,45 @@ def conciliar_movimentos(s: Session, conta: Conta, transacoes: list[TransacaoBru
             continue
         contagem[_casar(s, mov, candidatos, usados)] += 1
     s.flush()
+    pareados = _parear_transferencias(s, conta)
+    contagem["conciliados"] += len(pareados)
+    contagem["sem_lancamento"] -= sum(1 for m in criados if m.id in pareados)
     return contagem
+
+
+def _parear_transferencias(s: Session, conta: Conta) -> set[int]:
+    """Movimentos sem lançamento desta conta que têm a outra ponta, também sem lançamento, noutra conta própria:
+    valor oposto, data próxima e o banco dizendo que é para o mesmo titular. Vira uma transferência efetivada."""
+    from app.services.lancamentos import criar_transferencia
+
+    abertos = list(s.scalars(select(MovimentoBanco).where(MovimentoBanco.situacao == "sem_lancamento")
+                             .order_by(MovimentoBanco.data, MovimentoBanco.id)))
+    usados: set[int] = set()
+    pareados: set[int] = set()
+    for mov in [m for m in abertos if m.conta_id == conta.id]:
+        if mov.id in usados:
+            continue
+        outras = [o for o in abertos if o.id not in usados and o.conta_id != conta.id and o.valor == -mov.valor
+                  and abs((o.data - mov.data).days) <= DIAS_PAR_TRANSFERENCIA
+                  and _MESMA_PESSOA in {mov.dica_categoria, o.dica_categoria}]
+        if not outras:
+            continue
+        outra = min(outras, key=lambda o: (abs((o.data - mov.data).days), o.id))
+        sai, entra = (mov, outra) if mov.valor < 0 else (outra, mov)
+        origem, destino = s.get(Conta, sai.conta_id), s.get(Conta, entra.conta_id)
+        try:
+            pernas = criar_transferencia(s, origem=origem, destino=destino, data=sai.data, valor_abs=entra.valor,
+                                         efetivado=True)
+        except ValueError:  # cartão, moedas diferentes: fica para a caixa perguntar
+            continue
+        for perna, m in zip(pernas, (sai, entra)):
+            perna.data, perna.id_externo, perna.descricao_original, perna.origem = (
+                m.data, m.id_externo, m.descricao[:300], "openfinance")
+            m.situacao, m.lancamento_id, m.sugestao_id = "lancado", perna.id, None
+        usados |= {mov.id, outra.id}
+        pareados.add(mov.id)
+    s.flush()
+    return pareados
 
 
 def candidatos_do_movimento(s: Session, mov: MovimentoBanco) -> list[Lancamento]:

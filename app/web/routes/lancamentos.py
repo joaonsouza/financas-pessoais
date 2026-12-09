@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.dinheiro import avaliar_valor
 from app.core.periodo import INTERVALOS_MESES, competencia_de, nome_competencia, somar_meses
 from app.models import Caixinha, Categoria, Conta, Fatura, Lancamento, Meta, MovimentoBanco
-from app.services.assinaturas import resumo_assinaturas
+from app.services.fixos import custo_fixo_mensal
 from app.services.caixinhas import marcar_caixinha
 from app.services.consulta_lancamentos import (
     FiltrosLancamento,
@@ -36,7 +36,6 @@ from app.services.lancamentos import (
 )
 from app.services.openfinance.conciliacao_banco import confirmar_movimento, ignorar_movimento, lancar_movimento
 from app.services.openfinance.contas_correntes import caixa_conciliacao
-from app.services.recorrencia import custo_mensal_recorrencias
 from app.services.saldos import saldo_liquido, saldos_contas
 from app.services.series import ESCOPOS, excluir_serie, propagar_edicao, retrato, tipo_serie
 from app.web.deps import get_hoje, get_session, mes_selecionado
@@ -231,7 +230,7 @@ def listar(request: Request, mes: str = Depends(mes_selecionado), s: Session = D
         ],
         "novo_rotulo": NOVO_POR_TIPO.get(filtros.tipo),
         "cards": _cards(s, mes, filtros, hoje, ordem, dir, por),
-        "atalhos": {"recorrencias": custo_mensal_recorrencias(s), "assinaturas": resumo_assinaturas(s)},
+        "atalhos": {"fixos": custo_fixo_mensal(s, hoje)},
         "abrir_filtros": bool(filtros.conta_id or filtros.categoria_id or filtros.sem_categoria or filtros.status or filtros.tag
                               or filtros.ajustes),
         "link_limpar": _link(mes, FiltrosLancamento(tipo=filtros.tipo), ordem, dir, por),

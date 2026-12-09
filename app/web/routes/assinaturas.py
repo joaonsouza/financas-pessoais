@@ -1,22 +1,19 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import select
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.core.dinheiro import parse_reais
-from app.models import Assinatura, Conta
+from app.models import Assinatura
 from app.services.assinaturas import (
     assinatura_da_sugestao, cancelar_assinatura, criar_assinatura, editar_assinatura, ignorar_sugestao,
     painel_assinaturas, reativar_assinatura,
 )
-from app.services.faturas import cartoes_ativos
 from app.web.deps import get_hoje, get_session
-from app.web.templating import render
+from app.web.routes.fixos import DESTINO, tela_fixos
 
 router = APIRouter(prefix="/lancamentos/assinaturas")
-DESTINO = "/lancamentos/assinaturas"
 
 
 def _campo(form, chave: str) -> str:
@@ -35,14 +32,6 @@ def _dados(form) -> dict:
     }
 
 
-def _tela(request: Request, s: Session, hoje: date, erro: str | None = None, status_code: int = 200):
-    return render(request, "lancamentos/assinaturas.html", {
-        "painel": painel_assinaturas(s, hoje), "hoje": hoje, "erro": erro,
-        "cartoes": cartoes_ativos(s),
-        "contas_por_id": {c.id: c for c in s.scalars(select(Conta))},
-    }, status_code=status_code)
-
-
 def _obter(s: Session, assinatura_id: int) -> Assinatura:
     a = s.get(Assinatura, assinatura_id)
     if a is None:
@@ -55,9 +44,9 @@ def _depois(s: Session) -> RedirectResponse:
     return RedirectResponse(DESTINO, status_code=303)
 
 
-@router.get("", response_class=HTMLResponse)
-def controle(request: Request, s: Session = Depends(get_session), hoje: date = Depends(get_hoje)):
-    return _tela(request, s, hoje)
+@router.get("")
+def controle():
+    return RedirectResponse(DESTINO, status_code=303)
 
 
 @router.post("")
@@ -67,7 +56,7 @@ async def criar(request: Request, s: Session = Depends(get_session), hoje: date 
         criar_assinatura(s, hoje=hoje, observacao=_campo(form, "observacao") or None, **_dados(form))
     except ValueError as exc:
         s.rollback()
-        return _tela(request, s, hoje, erro=str(exc), status_code=400)
+        return tela_fixos(request, s, hoje, erro=str(exc), status_code=400)
     return _depois(s)
 
 
@@ -82,7 +71,7 @@ async def cadastrar_sugestao(request: Request, s: Session = Depends(get_session)
             assinatura_da_sugestao(s, sug, hoje)
         except ValueError as exc:
             s.rollback()
-            return _tela(request, s, hoje, erro=str(exc), status_code=400)
+            return tela_fixos(request, s, hoje, erro=str(exc), status_code=400)
     return _depois(s)
 
 
@@ -107,7 +96,7 @@ async def editar(request: Request, assinatura_id: int, s: Session = Depends(get_
         editar_assinatura(s, a, **dados)
     except ValueError as exc:
         s.rollback()
-        return _tela(request, s, hoje, erro=str(exc), status_code=400)
+        return tela_fixos(request, s, hoje, erro=str(exc), status_code=400)
     return _depois(s)
 
 

@@ -86,6 +86,20 @@ def total_fatura(s: Session, fatura: Fatura) -> int:
     return max(compras, fatura.total_parcial)
 
 
+def previsto_fatura(s: Session, fatura: Fatura) -> int:
+    """Recorrências ainda pendentes na fatura (a conta de luz que ainda não veio), em centavos positivos.
+    Parcela de compra já feita não é previsão: o banco já a conta na fatura, mesmo antes de "cair"."""
+    return -int(s.scalar(select(func.coalesce(func.sum(Lancamento.valor), 0)).where(
+        Lancamento.fatura_id == fatura.id, Lancamento.tipo == "despesa", Lancamento.status == "pendente",
+        Lancamento.recorrencia_id.is_not(None), Lancamento.ignorar.is_(False))))
+
+
+def cobrado_fatura(s: Session, fatura: Fatura) -> int:
+    """O que o banco mostra: compras e parcelas, sem as recorrências previstas (ou o total digitado do banco)."""
+    cobrado = compras_lancadas(s, fatura) - previsto_fatura(s, fatura)
+    return max(cobrado, fatura.total_parcial) if fatura.total_parcial is not None else cobrado
+
+
 def definir_total_parcial(s: Session, fatura: Fatura, valor: int | None, hoje: date) -> None:
     """Guarda (ou apaga, com None) o total da fatura aberta visto no app do banco."""
     if valor is not None and valor < 0:
@@ -244,6 +258,7 @@ def resumo_cartao(s: Session, cartao: Conta, hoje: date) -> dict:
     fatura = fatura_existente(s, cartao, competencia)
     fechamento, vencimento = datas_fatura(cartao, competencia)
     total = total_fatura(s, fatura) if fatura else 0
+    previsto = previsto_fatura(s, fatura) if fatura else 0
     chave = status_exibicao(fatura, hoje, total) if fatura else "aberta"
     disponivel = limite_disponivel(s, cartao)
     limite = cartao.limite or 0
@@ -257,6 +272,8 @@ def resumo_cartao(s: Session, cartao: Conta, hoje: date) -> dict:
         "cartao": cartao,
         "competencia": competencia,
         "total": total,
+        # o que o banco mostra (já cobrado) e o que o app ainda prevê (recorrências, parcelas futuras)
+        "cobrado": cobrado_fatura(s, fatura) if fatura else 0, "previsto": previsto,
         "fechamento": fechamento,
         "vencimento": vencimento,
         "status": ROTULOS_STATUS[chave],
@@ -267,6 +284,8 @@ def resumo_cartao(s: Session, cartao: Conta, hoje: date) -> dict:
         "usado_pct": (limite - disponivel) / limite * 100 if limite else 0.0,
         "fechada": {
             "competencia": comp_fechada, "total": total_fechada, "vencimento": venc_fechada,
+            "cobrado": cobrado_fatura(s, f_fechada) if f_fechada else 0,
+            "previsto": previsto_fatura(s, f_fechada) if f_fechada else 0,
             "status": ROTULOS_STATUS[chave_fechada], "status_chave": chave_fechada,
         },
     }
@@ -284,6 +303,7 @@ def fatura_do_mes(s: Session, cartao: Conta, mes: str, hoje: date) -> dict:
         chave = "fechada" if hoje > fechamento else "aberta"
     return {
         "cartao": cartao, "competencia": competencia, "total": total,
+        "cobrado": cobrado_fatura(s, fatura) if fatura else 0, "previsto": previsto_fatura(s, fatura) if fatura else 0,
         "fechamento": fechamento, "vencimento": vencimento,
         "status": ROTULOS_STATUS[chave], "status_chave": chave,
     }

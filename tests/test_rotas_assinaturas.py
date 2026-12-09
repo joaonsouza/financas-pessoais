@@ -20,8 +20,8 @@ def _ass(db, cartao, nome="Netflix", valor=4590):
 def test_pagina_vazia(client, db):
     _cartao(db)
     db.commit()
-    r = client.get("/lancamentos/assinaturas")
-    assert r.status_code == 200 and "Nenhuma assinatura cadastrada" in r.text
+    r = client.get("/lancamentos/fixos")
+    assert r.status_code == 200 and "Nenhum custo fixo cadastrado" in r.text
 
 
 def test_pagina_mostra_totais_e_listas(client, db):
@@ -30,10 +30,10 @@ def test_pagina_mostra_totais_e_listas(client, db):
     cancelada = _ass(db, cartao, "Hbo Max", 3490)
     cancelada.ativa, cancelada.cancelada_em = False, date(2026, 9, 1)
     db.commit()
-    r = client.get("/lancamentos/assinaturas")
+    r = client.get("/lancamentos/fixos")
     assert r.status_code == 200
     assert "Netflix" in r.text and "R$ 45,90" in r.text and "R$ 550,80" in r.text
-    assert "Canceladas" in r.text and "Hbo Max" in r.text
+    assert "Encerradas" in r.text and "Hbo Max" in r.text
 
 
 def test_criar_editar_cancelar_reativar(client, db):
@@ -42,7 +42,7 @@ def test_criar_editar_cancelar_reativar(client, db):
     r = client.post("/lancamentos/assinaturas", data={
         "nome": "Spotify", "valor": "40,90", "conta_id": str(cartao.id), "intervalo_meses": "1", "dia": "15"},
         follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/lancamentos/assinaturas"
+    assert r.status_code == 303 and r.headers["location"] == "/lancamentos/fixos"
     a = db.scalars(select(Assinatura)).one()
     assert (a.valor, a.dia, a.ativa) == (4090, 15, True)
     r = client.post(f"/lancamentos/assinaturas/{a.id}", data={
@@ -85,15 +85,15 @@ def test_sugestao_cadastrar_e_ignorar(client, db):
     cartao = _cartao(db)
     _sequencia(db, cartao, "Disney Plus")
     _sequencia(db, cartao, "Hbo Max")
-    html = client.get("/lancamentos/assinaturas").text
-    assert "Sugestões para incluir" in html and "Disney Plus" in html and "Hbo Max" in html
+    html = client.get("/lancamentos/fixos").text
+    assert "Sugestões de assinatura" in html and "Disney Plus" in html and "Hbo Max" in html
     r = client.post("/lancamentos/assinaturas/sugestoes/cadastrar",
                     data={"descricao": "Disney Plus", "conta_id": str(cartao.id)}, follow_redirects=False)
     assert r.status_code == 303
     assert [a.nome for a in db.scalars(select(Assinatura))] == ["Disney Plus"]
     client.post("/lancamentos/assinaturas/sugestoes/ignorar", data={"descricao": "Hbo Max", "conta_id": str(cartao.id)})
-    html = client.get("/lancamentos/assinaturas").text
-    assert "Hbo Max" not in html.split("Sugestões para incluir")[-1]
+    html = client.get("/lancamentos/fixos").text
+    assert "Hbo Max" not in html.split("Sugestões de assinatura")[-1]
 
 
 def test_sugestao_inexistente_nao_cria_nada(client, db):
@@ -107,4 +107,11 @@ def test_sugestao_inexistente_nao_cria_nada(client, db):
 def test_lancamentos_tem_link_para_assinaturas(client, db):
     nova = _cartao(db)
     db.commit()
-    assert 'href="/lancamentos/assinaturas"' in client.get("/lancamentos").text
+    assert 'href="/lancamentos/fixos"' in client.get("/lancamentos").text
+
+
+def test_pagina_antiga_leva_para_fixos(client, db):
+    _cartao(db)
+    db.commit()
+    r = client.get("/lancamentos/assinaturas", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/lancamentos/fixos"

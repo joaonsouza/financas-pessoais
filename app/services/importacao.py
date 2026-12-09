@@ -541,6 +541,19 @@ def _conciliar(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
         for g, d in s.execute(select(Lancamento.grupo_parcela_id, Lancamento.descricao_original).where(
                 Lancamento.grupo_parcela_id.in_(grupos), Lancamento.descricao_original.is_not(None))):
             nomes_banco[g].add(d)
+    # nome que o banco já deu a cada recorrência (ocorrências conciliadas): a tolerância de valor não liga
+    # a uma recorrência a cobrança que o banco chama pelo nome de outra (a conta do telefone na previsão da luz)
+    nomes_rec: dict[int, set[str]] = defaultdict(set)
+    for r, d in s.execute(select(Lancamento.recorrencia_id, Lancamento.descricao_original).where(
+            Lancamento.conta_id == conta.id, Lancamento.recorrencia_id.is_not(None),
+            Lancamento.descricao_original.is_not(None), Lancamento.status != "cancelado")):
+        nomes_rec[r].add(d)
+
+    def de_outra_recorrencia(rec_id: int, descricao: str) -> bool:
+        if any(_descricoes_parecem(d, descricao) for d in nomes_rec.get(rec_id, ())):
+            return False
+        return any(_descricoes_parecem(d, descricao) for r, nomes in nomes_rec.items() if r != rec_id for d in nomes)
+
     pares: list[tuple[tuple, int, int]] = []
     for ln in linhas:
         if ln.status not in ("nova", "parcela"):
@@ -561,6 +574,8 @@ def _conciliar(s: Session, conta: Conta, linhas: list[LinhaProposta]) -> None:
                 pares.append(((0, dias, dif), ln.indice, p.id))
                 continue
             pct = tolerancia.get(p.recorrencia_id, 0) if p.recorrencia_id else 0
+            if pct and dif and de_outra_recorrencia(p.recorrencia_id, t.descricao):
+                continue
             if dias <= DIAS_CONCILIAR and dif <= abs(p.valor) * pct // 100:
                 pares.append(((1, dias, dif), ln.indice, p.id))
     pares.sort()

@@ -134,7 +134,7 @@ def test_lista_mostra_regra_e_alterar_semanal_nao_exige_dia(client, db):
                       frequencia="semanal", dias_semana="0,3", data_inicio=date(2026, 10, 8))
     db.add(rec)
     db.commit()
-    texto = client.get("/lancamentos/recorrencias").text
+    texto = client.get("/lancamentos/fixos").text
     assert "toda semana (segunda, quinta)" in texto
     r = client.post(f"/lancamentos/recorrencias/{rec.id}", data={
         "descricao": "Diarista", "conta_id": str(conta.id), "valor": "60,00", "a_partir": "2026-10"},

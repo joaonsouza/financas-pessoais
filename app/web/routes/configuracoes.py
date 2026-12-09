@@ -173,7 +173,7 @@ def _voltar_com_aviso(url: str, texto: str) -> RedirectResponse:
 def configuracoes(request: Request, aba: str = "geral", tipo: str = "despesa", cat: str = "",
                   s: Session = Depends(get_session), hoje: date = Depends(get_hoje)):
     if aba == "recorrencias":
-        return RedirectResponse("/lancamentos/recorrencias", status_code=303)
+        return RedirectResponse("/lancamentos/fixos", status_code=303)
     aviso = request.cookies.get(COOKIE_AVISO)
     resposta = _tela(request, s, hoje, aba, tipo=tipo, cat=cat, mensagem=unquote(aviso) if aviso else None)
     if aviso:

@@ -51,7 +51,7 @@ def test_sem_assinaturas_mostra_mensagem_e_link(client, db):
     obter_ou_criar_fatura(db, cartao, "2026-10")
     db.commit()
     r = client.get(f"/cartoes/{cartao.id}?fatura=2026-10")
-    assert "Nenhuma assinatura cadastrada neste cartão" in r.text and 'href="/lancamentos/assinaturas"' in r.text
+    assert "Nenhuma assinatura cadastrada neste cartão" in r.text and 'href="/lancamentos/fixos"' in r.text
 
 
 def test_sugestao_aparece_e_cadastrar_cria_a_assinatura(client, db):

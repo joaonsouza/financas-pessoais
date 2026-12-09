@@ -261,7 +261,7 @@ def alertas(s: Session, competencia: str, hoje: date) -> list[Alerta]:
                             f"Assinatura sugerida: {sug.descricao}",
                             f"Cobrança de {_reais(sug.valor)} repete há {len(sug.meses)} meses "
                             f"({_reais(sug.custo_anual)} por ano). Quer cadastrar?",
-                            "/lancamentos/assinaturas"))
+                            "/lancamentos/fixos"))
     from app.services.caixinhas import contas_com_livre_negativo
     for d in contas_com_livre_negativo(s):
         todos.append(Alerta(f"livre_negativo:{d.conta.id}", "atencao", f"Caixinhas de {d.conta.nome} acima do saldo",

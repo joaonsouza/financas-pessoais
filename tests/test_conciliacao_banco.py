@@ -2,7 +2,7 @@
 from datetime import date
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.importers.base import TransacaoBruta
 from app.models import Lancamento, MovimentoBanco
@@ -289,3 +289,60 @@ def test_sincronizar_cartoes_tambem_descobre_a_conta_corrente(session):
 
     propor_sincronizacao(session, _cliente([]), ["it1"], date(2026, 10, 5))
     assert contas_banco_para_vincular(session) == [{"account_id": "acc-cc", "nome": "Corrente Ficticia"}]
+
+
+def _tp(dia: int, desc: str, valor: int, id_ext: str, dica: str | None = "Same person transfer") -> TransacaoBruta:
+    t = _t(dia, desc, valor, id_ext)
+    t.dica_categoria = dica
+    return t
+
+
+def test_saida_e_entrada_entre_contas_proprias_viram_transferencia(session):
+    """Pix de uma conta para outra, as duas no Open Finance: as duas pontas sem lançamento formam uma transferência."""
+    nubank, c6 = nova_conta(session, "Nubank"), nova_conta(session, "C6")
+    conciliar_movimentos(session, nubank, [_tp(7, "Transferência enviada pelo Pix|Fulano", -25000, "s1")], DESDE)
+    assert _mov(session, "s1").situacao == "sem_lancamento"
+    r = conciliar_movimentos(session, c6, [_tp(7, "Pix recebido de Fulano", 25000, "e1")], DESDE)
+    assert r["conciliados"] == 1 and r["sem_lancamento"] == 0
+    saida, entrada = _mov(session, "s1"), _mov(session, "e1")
+    assert saida.situacao == entrada.situacao == "lancado"
+    ls, le = session.get(Lancamento, saida.lancamento_id), session.get(Lancamento, entrada.lancamento_id)
+    assert (ls.conta_id, ls.valor, ls.tipo, ls.status) == (nubank.id, -25000, "transferencia", "efetivado")
+    assert (le.conta_id, le.valor, le.tipo, le.status) == (c6.id, 25000, "transferencia", "efetivado")
+    assert ls.transferencia_par_id == le.id and le.transferencia_par_id == ls.id
+    assert (ls.id_externo, le.id_externo) == ("s1", "e1")
+    assert movimentos_abertos(session) == {}
+
+
+def test_transferencia_aceita_um_dia_de_diferenca_entre_as_pontas(session):
+    nubank, c6 = nova_conta(session, "Nubank"), nova_conta(session, "C6")
+    conciliar_movimentos(session, nubank, [_tp(7, "Pix enviado", -25000, "s1")], DESDE)
+    conciliar_movimentos(session, c6, [_tp(8, "Pix recebido", 25000, "e1")], DESDE)
+    ls = session.get(Lancamento, _mov(session, "s1").lancamento_id)
+    le = session.get(Lancamento, _mov(session, "e1").lancamento_id)
+    assert (ls.data, le.data) == (date(2026, 10, 7), date(2026, 10, 8))
+
+
+def test_pix_de_terceiros_de_mesmo_valor_nao_vira_transferencia(session):
+    nubank, c6 = nova_conta(session, "Nubank"), nova_conta(session, "C6")
+    conciliar_movimentos(session, nubank, [_tp(7, "Pix enviado Diarista", -25000, "s1", "Transfers")], DESDE)
+    conciliar_movimentos(session, c6, [_tp(7, "Pix recebido Cliente", 25000, "e1", "Transfers")], DESDE)
+    assert _mov(session, "s1").situacao == _mov(session, "e1").situacao == "sem_lancamento"
+
+
+def test_transferencia_longe_demais_nao_pareia(session):
+    nubank, c6 = nova_conta(session, "Nubank"), nova_conta(session, "C6")
+    conciliar_movimentos(session, nubank, [_tp(7, "Pix enviado", -25000, "s1")], DESDE)
+    conciliar_movimentos(session, c6, [_tp(12, "Pix recebido", 25000, "e1")], DESDE)
+    assert _mov(session, "e1").situacao == "sem_lancamento"
+
+
+def test_ponta_com_lancamento_previsto_concilia_e_nao_duplica_transferencia(session):
+    """Com a transferência já lançada à mão, cada ponta casa com a sua perna, como antes."""
+    from app.services.lancamentos import criar_transferencia
+    nubank, c6 = nova_conta(session, "Nubank"), nova_conta(session, "C6")
+    saida, entrada = criar_transferencia(session, origem=nubank, destino=c6, data=date(2026, 10, 7), valor_abs=25000)
+    conciliar_movimentos(session, nubank, [_tp(7, "Pix enviado", -25000, "s1")], DESDE)
+    conciliar_movimentos(session, c6, [_tp(7, "Pix recebido", 25000, "e1")], DESDE)
+    assert _mov(session, "s1").lancamento_id == saida.id and _mov(session, "e1").lancamento_id == entrada.id
+    assert session.scalar(select(func.count()).select_from(Lancamento)) == 2

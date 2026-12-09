@@ -31,12 +31,12 @@ def test_custo_mensal_das_recorrencias_de_despesa_ativas(db):
 def test_lancamentos_tem_cards_no_lugar_dos_icones(client, db):
     _cadastros(db)
     texto = client.get("/lancamentos").text
-    assert 'href="/lancamentos/recorrencias"' in texto and "R$ 2.101,66/mês" in texto
-    assert 'href="/lancamentos/assinaturas"' in texto and "R$ 40,90/mês" in texto
+    # um card só: recorrências de despesa (2.101,66) + assinaturas (40,90)
+    assert 'href="/lancamentos/fixos"' in texto and "R$ 2.142,56/mês" in texto and "4 itens" in texto
     assert 'aria-label="Recorrências e assinaturas"' not in texto   # ícone antigo do topo
 
 
 def test_cartoes_tem_card_de_assinaturas(client, db):
     _cadastros(db)
     texto = client.get("/cartoes").text
-    assert 'href="/lancamentos/assinaturas"' in texto and "R$ 40,90/mês" in texto
+    assert 'href="/lancamentos/fixos"' in texto and "R$ 40,90/mês" in texto

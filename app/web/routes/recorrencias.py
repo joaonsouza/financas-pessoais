@@ -2,15 +2,14 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.dinheiro import parse_reais
-from app.core.periodo import INTERVALOS_MESES, competencia_de, validar_competencia, validar_intervalo
-from app.models import Categoria, Conta, Recorrencia
+from app.core.periodo import competencia_de, validar_competencia, validar_intervalo
+from app.models import Conta, Recorrencia
 from app.services.recorrencia import editar_recorrencia, encerrar_recorrencia, gerar_pendentes
 from app.web.deps import get_hoje, get_session
-from app.web.templating import render
+from app.web.routes.fixos import DESTINO, tela_fixos
 
 router = APIRouter(prefix="/lancamentos/recorrencias")
 
@@ -23,22 +22,9 @@ def _int_ou_none(texto: str) -> int | None:
     return int(texto) if texto.isdigit() else None
 
 
-def _tela_recorrencias(request: Request, s: Session, hoje: date, erro: str | None = None, status_code: int = 200):
-    categorias = list(s.scalars(select(Categoria).order_by(Categoria.tipo, Categoria.nome)))
-    return render(request, "lancamentos/recorrencias.html", {
-        "hoje": hoje, "erro": erro, "competencia_atual": competencia_de(hoje),
-        "intervalos": INTERVALOS_MESES,
-        "recorrencias": list(s.scalars(select(Recorrencia).order_by(Recorrencia.ativa.desc(), Recorrencia.descricao))),
-        "contas": list(s.scalars(select(Conta).where(Conta.ativa).order_by(Conta.nome))),
-        "contas_por_id": {c.id: c for c in s.scalars(select(Conta))},
-        "categorias_despesa": [c for c in categorias if c.tipo == "despesa"],
-        "categorias_receita": [c for c in categorias if c.tipo == "receita"],
-    }, status_code=status_code)
-
-
-@router.get("", response_class=HTMLResponse)
-def recorrencias(request: Request, s: Session = Depends(get_session), hoje: date = Depends(get_hoje)):
-    return _tela_recorrencias(request, s, hoje)
+@router.get("")
+def recorrencias():
+    return RedirectResponse(DESTINO, status_code=303)
 
 
 def _dia(texto: str) -> int:
@@ -86,8 +72,8 @@ async def nova_recorrencia(request: Request, s: Session = Depends(get_session), 
         s.commit()
     except ValueError as exc:
         s.rollback()
-        return _tela_recorrencias(request, s, hoje, erro=str(exc), status_code=400)
-    return RedirectResponse("/lancamentos/recorrencias", status_code=303)
+        return tela_fixos(request, s, hoje, erro=str(exc), status_code=400)
+    return RedirectResponse(DESTINO, status_code=303)
 
 
 def _intervalo(form, padrao: int) -> int:
@@ -126,8 +112,8 @@ async def alterar_recorrencia(request: Request, rec_id: int, s: Session = Depend
         s.commit()
     except ValueError as exc:
         s.rollback()
-        return _tela_recorrencias(request, s, hoje, erro=str(exc), status_code=400)
-    return RedirectResponse("/lancamentos/recorrencias", status_code=303)
+        return tela_fixos(request, s, hoje, erro=str(exc), status_code=400)
+    return RedirectResponse(DESTINO, status_code=303)
 
 
 @router.post("/{rec_id}/encerrar", response_class=HTMLResponse)
@@ -139,5 +125,5 @@ async def encerrar(request: Request, rec_id: int, s: Session = Depends(get_sessi
         s.commit()
     except ValueError as exc:
         s.rollback()
-        return _tela_recorrencias(request, s, hoje, erro=str(exc), status_code=400)
-    return RedirectResponse("/lancamentos/recorrencias", status_code=303)
+        return tela_fixos(request, s, hoje, erro=str(exc), status_code=400)
+    return RedirectResponse(DESTINO, status_code=303)

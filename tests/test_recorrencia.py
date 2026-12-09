@@ -234,3 +234,4 @@ def test_encerrar_antes_de_semanal(session):
     assert [l.data for l in _gerados(session, rec)] == [date(2026, 10, 8), date(2026, 10, 15)]
     encerrar_antes_de(rec, "2026-10-08")
     assert not rec.ativa
+
