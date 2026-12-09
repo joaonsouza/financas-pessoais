@@ -147,6 +147,26 @@ def test_pendente_de_recorrencia_aceita_tolerancia_percentual(session):
     assert p.linhas[0].status == "nova"
 
 
+def test_tolerancia_nao_casa_cobranca_que_o_banco_ja_chamou_de_outra_recorrencia(session):
+    """Conta de telefone não vira a previsão da luz só porque o valor cabe na tolerância da luz."""
+    conta = nova_conta(session)
+    luz = Recorrencia(descricao="Luz", tipo="despesa", conta_id=conta.id, valor=40000, valor_variavel=True,
+                      tolerancia_pct=40, dia=7, inicio="2026-09")
+    fone = Recorrencia(descricao="Telefone", tipo="despesa", conta_id=conta.id, valor=20000, tolerancia_pct=10,
+                       dia=13, inicio="2026-09")
+    session.add_all([luz, fone])
+    session.flush()
+    anterior = novo_lancamento(session, conta, date(2026, 9, 13), -20000, descricao="Telefone")
+    anterior.recorrencia_id, anterior.descricao_original = fone.id, "Pgt*fatura Operadora"
+    pend = novo_lancamento(session, conta, date(2026, 10, 7), -40000, status="pendente", descricao="Luz")
+    pend.recorrencia_id = luz.id
+    session.flush()
+    p = propor_importacao(session, _res([_t(11, "PGT*FATURA OPERADORA", -28000)]), conta, HOJE_TESTE)
+    assert p.linhas[0].status == "nova"
+    p = propor_importacao(session, _res([_t(11, "CONTA DE LUZ", -38000)]), conta, HOJE_TESTE)
+    assert p.linhas[0].status == "conciliar"
+
+
 # ---------------------------------------------------------------- transferência
 
 def test_transferencia_entre_contas_do_usuario(session):
