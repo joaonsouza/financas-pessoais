@@ -87,14 +87,15 @@ def total_fatura(s: Session, fatura: Fatura) -> int:
 
 
 def previsto_fatura(s: Session, fatura: Fatura) -> int:
-    """Lançamentos previstos (recorrência, parcela futura) ainda pendentes na fatura, em centavos positivos."""
+    """Recorrências ainda pendentes na fatura (a conta de luz que ainda não veio), em centavos positivos.
+    Parcela de compra já feita não é previsão: o banco já a conta na fatura, mesmo antes de "cair"."""
     return -int(s.scalar(select(func.coalesce(func.sum(Lancamento.valor), 0)).where(
         Lancamento.fatura_id == fatura.id, Lancamento.tipo == "despesa", Lancamento.status == "pendente",
-        Lancamento.ignorar.is_(False))))
+        Lancamento.recorrencia_id.is_not(None), Lancamento.ignorar.is_(False))))
 
 
 def cobrado_fatura(s: Session, fatura: Fatura) -> int:
-    """O que o banco mostra: as compras já cobradas, sem as previstas (ou o total digitado do app do banco)."""
+    """O que o banco mostra: compras e parcelas, sem as recorrências previstas (ou o total digitado do banco)."""
     cobrado = compras_lancadas(s, fatura) - previsto_fatura(s, fatura)
     return max(cobrado, fatura.total_parcial) if fatura.total_parcial is not None else cobrado
 
